@@ -22,8 +22,9 @@ type rule struct {
 const (
 	typ = `(?:[0-9] )?` // tipo de cifrado opcional («0 », «7 »…)
 	// El valor es una palabra o una cadena entre comillas (NX-OS: "ab cd"); sigue el resto de la línea. Lo pegado tras
-	// la comilla de cierre también es del valor («"ab"cd»): la 1.ª alternativa es quotedValue.
-	val = `("[^"]*"\S*|\S+)(.*)$`
+	// la comilla de cierre también es del valor («"ab"cd»): la 1.ª alternativa es quotedValue. Una comilla escapada («\"»)
+	// no cierra la cadena; si así no hay cierre, la comilla de antes sí lo era («"ab cd\"», una clave que acaba en «\»).
+	val = `("(?:[^"\\]|\\.)*"\S*|"[^"]*"\S*|\S+)(.*)$`
 	// Llave de 0 a 9 o «hex» antes del valor (IKEv2: «pre-shared-key hex 4C45…»; ASA: «pre-shared-key hex …»).
 	hexTyp = `(?:(?:[0-9]|hex) )?`
 )
@@ -940,7 +941,9 @@ func maskLine(line, block, platform string, counts map[string]int) string {
 			// En tipo 0 la clave puede llevar espacios: llega hasta el fin de línea o una palabra clave del comando (salvo
 			// una cadena entre comillas sola, que ya dice dónde termina).
 			v := m[2]
-			if typeZero.MatchString(m[1]) && !onlyQuoted(m[2]) {
+			if ambiguousQuote(v) {
+				v, m[3] = v+m[3], ""
+			} else if typeZero.MatchString(m[1]) && !onlyQuoted(m[2]) {
 				old := m[3]
 				if r.stop != nil {
 					m[3] = m[3][r.stopIndex(m[3]):]
@@ -1016,9 +1019,18 @@ func valueLen(s string) int {
 	return wordLen(s)
 }
 
-var quotedValue = regexp.MustCompile(`^"[^"]*"\S*`)
+var oldQuoted = regexp.MustCompile(`^"[^"]*"\S*`)
 
-// onlyQuoted: el valor es una cadena entre comillas sin nada pegado.
+// ambiguousQuote: la lectura con «\"» y la de antes no acaban igual: no se sabe dónde acaba el valor, va hasta el fin.
+func ambiguousQuote(v string) bool {
+	o := oldQuoted.FindString(v)
+	return o != "" && len(o) < len(v)
+}
+
+var quotedValue = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|"[^"]*")\S*`)
+
+// onlyQuoted: el valor es una cadena entre comillas sin nada pegado. Una comilla escapada adentro («"ab\"cd"») no cuenta
+// como cerrada: el tipo 0 sigue tapando hasta el fin de la línea, que es lo seguro.
 func onlyQuoted(v string) bool {
 	return len(v) >= 2 && v[0] == '"' && strings.IndexByte(v[1:], '"') == len(v)-2
 }
@@ -1076,7 +1088,9 @@ func maskGeneric(line string, counts map[string]int) string {
 		case rest == "" || rest[0] == ' ' || rest[0] == '\t':
 		default:
 			end = valueLen(rest)
-			if line[vs-2] == '0' && !onlyQuoted(rest[:end]) {
+			if ambiguousQuote(rest[:end]) {
+				end = len(rest)
+			} else if line[vs-2] == '0' && !onlyQuoted(rest[:end]) {
 				more, _ := tail(rest[end:])
 				end += len(more)
 			}
