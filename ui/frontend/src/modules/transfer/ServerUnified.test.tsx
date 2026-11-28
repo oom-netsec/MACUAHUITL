@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TransferView } from "./TransferView";
 import { fakeCore } from "../../lib/fake";
@@ -161,4 +161,90 @@ test("dos protocolos que fallan salen en dos líneas, cada una con el suyo", asy
   act(() => core.emitTransfer({ runId: "run-tftp", done: true, ...denied("69") }));
   const items = within(await screen.findByRole("alert")).getAllByRole("listitem");
   expect(items.map((i) => i.textContent)).toEqual([expect.stringMatching(/^FTP · 21:/), expect.stringMatching(/^TFTP · 69:/)]);
+});
+
+// ---- Tablero de servicios activos ----
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+const ln = (over = {}) => ({ Proto: "ftp", Client: "192.0.2.1", File: "a.bin", Bytes: 1, Duration: 1, Result: "ok", dirCode: "read" as const, ...over });
+const openBoard = async (readies: Partial<TransferReady>[]) => {
+  const core = setup();
+  await fill(...readies.map((r) => (r.protocol === "ftp" ? "FTP" : "TFTP")));
+  await open();
+  act(() => readies.forEach((r, i) => core.emitTransfer({ runId: `run-${r.protocol}`, ready: ready({ serverId: `s${i + 1}`, ...r }) })));
+  return core;
+};
+
+test("sin servidores abiertos no hay tablero", () => {
+  setup();
+  expect(screen.queryByRole("table", { name: "Servicios activos" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Detener todo" })).toBeNull();
+});
+
+test("con servidores, una tabla con título y una fila por servidor", async () => {
+  const core = await openBoard([{ protocol: "tftp", listening: "192.0.2.10:69" }, { protocol: "ftp", listening: "192.0.2.10:21", user: "mac", password: "pw", recvDir: "/rx", fromDir: "" }]);
+  const table = screen.getByRole("table", { name: "Servicios activos" });
+  expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Protocolo", "Dirección y puerto", "Subidas", "Hasta", "Transferencias", "Acciones"]);
+  const rows = within(table).getAllByRole("row");
+  expect(rows).toHaveLength(3);
+  expect(rows[1]).toHaveTextContent("TFTP");
+  expect(rows[1]).toHaveTextContent("192.0.2.10:69");
+  expect(rows[1]).toHaveTextContent("No");
+  expect(rows[2]).toHaveTextContent("FTP");
+  expect(rows[2]).toHaveTextContent("Sí");
+  await userEvent.click(within(rows[2]).getByRole("button", { name: "Copiar Dirección y puerto" }));
+  expect(core.copyText).toHaveBeenCalledWith("192.0.2.10:21");
+});
+
+test("«Hasta» usa expires del núcleo, con la hora y los minutos que faltan", async () => {
+  const exp = Date.now() + 18 * 60_000 - 5_000;
+  await openBoard([{ protocol: "tftp", expires: exp }]);
+  const row = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")[1];
+  expect(row).toHaveTextContent(`${hhmm(exp)} (en 18 min)`);
+});
+
+test("sin expires, «Hasta» sale de la hora de ready más los segundos pedidos", async () => {
+  const before = Date.now();
+  await openBoard([{ protocol: "tftp" }]);
+  const row = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")[1];
+  const after = Date.now();
+  expect(row.textContent).toMatch(new RegExp(`(${hhmm(before + 1800_000)}|${hhmm(after + 1800_000)}) \\(en 30 min\\)`));
+});
+
+test("el contador sube con cada transferencia; las repetidas no cuentan y los rechazos van aparte", async () => {
+  const core = await openBoard([{ protocol: "ftp", listening: "192.0.2.10:21" }]);
+  const cell = () => (within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")[1] as HTMLTableRowElement).cells[4];
+  expect(cell()).toHaveTextContent(/^0$/);
+  act(() => {
+    core.emitTransfer({ runId: "run-ftp", line: ln() });
+    core.emitTransfer({ runId: "run-ftp", line: ln({ File: "b.bin" }) });
+    core.emitTransfer({ runId: "run-ftp", line: ln({ Rejected: true, Cause: "repeat", Error: "repetida" }) });
+    core.emitTransfer({ runId: "run-ftp", line: ln({ Result: "error", Rejected: true, Error: "no publicado" }) });
+  });
+  await waitFor(() => expect(cell()).toHaveTextContent("2 (1 rechazada)"));
+});
+
+test("«Detener» de una fila llama transferStop con su serverId y la saca del tablero", async () => {
+  const core = await openBoard([{ protocol: "tftp", listening: "192.0.2.10:69" }, { protocol: "ftp", listening: "192.0.2.10:21" }]);
+  await userEvent.click(screen.getByRole("button", { name: "Detener FTP 192.0.2.10:21" }));
+  expect(core.transferStop).toHaveBeenCalledTimes(1);
+  expect(core.transferStop).toHaveBeenCalledWith("s2");
+  await waitFor(() => expect(within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")).toHaveLength(2));
+});
+
+test("«Detener todo» detiene todos y reporta cuál falló", async () => {
+  const core = await openBoard([{ protocol: "tftp", listening: "192.0.2.10:69" }, { protocol: "ftp", listening: "192.0.2.10:21" }]);
+  vi.mocked(core.transferStop).mockImplementation(async (id: string) => { if (id === "s2") throw new Error("ya cerrado"); return true; });
+  await userEvent.click(screen.getByRole("button", { name: "Detener todo" }));
+  expect(core.transferStop).toHaveBeenCalledWith("s1");
+  expect(core.transferStop).toHaveBeenCalledWith("s2");
+  expect(await screen.findByRole("alert")).toHaveTextContent("FTP 192.0.2.10:21: ya cerrado");
+  const rows = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row");
+  expect(rows).toHaveLength(2); // el que se detuvo salió; el que falló sigue
+  expect(rows[1]).toHaveTextContent("FTP");
+});
+
+test("«Ver detalle» enfoca la tarjeta de ese servidor", async () => {
+  await openBoard([{ protocol: "tftp", listening: "192.0.2.10:69" }, { protocol: "ftp", listening: "192.0.2.10:21" }]);
+  await userEvent.click(screen.getByRole("button", { name: "Ver detalle de FTP 192.0.2.10:21" }));
+  expect(screen.getByRole("group", { name: "FTP 192.0.2.10:21" })).toHaveFocus();
 });

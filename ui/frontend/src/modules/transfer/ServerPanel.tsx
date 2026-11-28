@@ -8,7 +8,7 @@ import { Check, Console, Field, Notice, PathField, TextArea, errorText } from ".
 import type { CoreAPI } from "../../lib/core";
 import { Badge, EmptyState, ResultPanel, Section } from "../../components/Page";
 import { CopyButton, formatDuration } from "../../components/Data";
-import { useT } from "../../lib/i18n";
+import { useLang, useT } from "../../lib/i18n";
 import type { Key } from "../../lib/i18n/es";
 import type { TransferHintInfo, TransferLine, TransferReady, TransferServeParams } from "./api";
 import { LivePanel } from "./LivePanel";
@@ -23,7 +23,7 @@ const CMD_LABEL: Record<string, Key> = { "fileserve.err.port_denied": "transfer.
 const errCmd = (i?: ErrInfo) => (i && CMD_LABEL[i.reason] ? i.metadata.cmd ?? "" : "");
 import { nftLeftoverCmd, portFor, serveProblem, splitList, splitPaths } from "./validate";
 
-interface Srv { runId: string; ready: TransferReady; lines: TransferLine[]; done: boolean; error?: string; legacy: boolean; cleanup?: string }
+interface Srv { runId: string; ready: TransferReady; lines: TransferLine[]; done: boolean; error?: string; legacy: boolean; cleanup?: string; until: number; count: number; rejected: number }
 
 const advKeys: Key[] = ["transfer.err.allow", "transfer.err.anyAllow", "transfer.err.minutes"]; // validaciones de campos dentro del Avanzado general
 const protoKeys: Key[] = ["transfer.err.port", "transfer.err.passive"]; // las del Avanzado de cada protocolo
@@ -71,7 +71,7 @@ function Card({ core, s, onStop, onRemove }: { core: CoreAPI; s: Srv; onStop: ()
   const skipped = (r.files ?? []).filter(unsafeName).length; // sin orden: su nombre trae controles o caracteres invisibles
   const label = r.protocol.toUpperCase();
   return (
-    <div role="group" aria-label={`${label} ${r.listening}`}>
+    <div role="group" id={`srv-${s.runId}`} tabIndex={-1} aria-label={`${label} ${r.listening}`}>
     <ResultPanel pad title={`${label} · ${r.listening}`} status={{ tone: s.done ? "" : "ok", label: s.done ? t("transfer.closed") : t("transfer.active") }}
       actions={s.done ? <button type="button" className="quiet sm" onClick={onRemove}>{t("transfer.remove")}</button> : <button type="button" className="sm" onClick={onStop}>{t("common.stop")}</button>}>
       {s.error && <Notice kind="error">{s.error}</Notice>}
@@ -140,6 +140,7 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
   const [minutes, setMinutes] = useState("30");
   const [any, setAny] = useState(false);
   const [legacy, setLegacy] = useState(false);
+  const secondsNext = useRef(0); // sin expires del núcleo, «Hasta» sale de la hora de ready más lo pedido
   const legacyNext = useRef(false); // lo que se pidió al abrir: la tarjeta lo recuerda
   const [err, setErr] = useState(""); // problema de validación: ningún protocolo se abrió
   const [fails, setFails] = useState<Fail[]>([]); // los que no abrieron; los demás siguen
@@ -155,13 +156,15 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
   // shortcut: la cola es una sola; si un servidor manda más de 4000 líneas en 100 ms, se pierden las pendientes de otro. Cola por runId si llega a pasar.
   const batch = useBatch<{ runId: string; line: TransferLine }>((b) => setServers((l) => l.map((s) => {
     const mine = b.filter((x) => x.runId === s.runId);
-    return mine.length ? { ...s, lines: s.lines.concat(mine.map((x) => x.line)).slice(-500) } : s;
+    // El contador va aparte de las 500 líneas visibles (se recortan); las repetidas no cuentan y los rechazos van por su lado.
+    const rejected = mine.filter((x) => x.line.Rejected && !rep(x.line)).length;
+    return mine.length ? { ...s, lines: s.lines.concat(mine.map((x) => x.line)).slice(-500), count: s.count + mine.filter((x) => !x.line.Rejected).length, rejected: s.rejected + rejected } : s;
   })), 2000);
   // Montado siempre: cambiar de pestaña no pierde servidores ni su registro.
   useEffect(() => core.onTransfer((e) => {
     if (e.ready) {
       seen.current.add(e.runId);
-      setServers((l) => [...l, { runId: e.runId, ready: e.ready!, lines: [], done: false, legacy: legacyNext.current && ["ssh", "scp", "sftp"].includes(e.ready!.protocol) }]);
+      setServers((l) => [...l, { runId: e.runId, ready: e.ready!, lines: [], done: false, count: 0, rejected: 0, until: e.ready!.expires ?? Date.now() + secondsNext.current * 1000, legacy: legacyNext.current && ["ssh", "scp", "sftp"].includes(e.ready!.protocol) }]);
     } else if (e.line) batch.push({ runId: e.runId, line: e.line });
     else if (e.done) {
       batch.flush(); // ninguna línea pendiente se pierde ni queda después del cierre
@@ -194,6 +197,7 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
     setErr(""); setFails([]); clearLoadErr();
     const host = any ? "0.0.0.0" : listen;
     legacyNext.current = on.ssh && legacy;
+    secondsNext.current = Number(minutes) * 60;
     const params = (p: Sel): TransferServeParams => ({
       protocol: p, listen: host.includes(":") ? `[${host}]:${ports[p]}` : `${host}:${ports[p]}`, allowAny: any,
       files: splitPaths(form(p).files), fromDir: form(p).fromDir, write, recvDir: form(p).recvDir, allow: splitList(allow), seconds: Number(minutes) * 60, legacySsh: p === "ssh" && legacy,
@@ -213,9 +217,18 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
       setStarting(false);
     }
   };
-  const stop = (s: Srv) => core.transferStop(s.ready.serverId)
-    .then(() => setServers((l) => l.map((x) => (x.runId === s.runId ? { ...x, done: true } : x))))
-    .catch((e) => setErr(errorText(e)));
+  const [stopErr, setStopErr] = useState("");
+  const stopAll = async (list: Srv[]) => {
+    setStopErr("");
+    const res = await Promise.allSettled(list.map((s) => core.transferStop(s.ready.serverId)));
+    const closed = new Set(list.filter((_, i) => res[i].status === "fulfilled").map((s) => s.runId));
+    setServers((l) => l.map((x) => (closed.has(x.runId) ? { ...x, done: true } : x)));
+    setStopErr(list.flatMap((s, i) => { const r = res[i]; return r.status === "rejected" ? [`${protoLabel(s.ready.protocol, s.ready.subprotocol)} ${s.ready.listening}: ${errorText(r.reason)}`] : []; }).join(" · "));
+  };
+  const detail = (s: Srv) => { const el = document.getElementById(`srv-${s.runId}`); el?.scrollIntoView?.({ block: "start" }); el?.focus(); };
+  const [, tick] = useState(0);
+  const active = servers.filter((s) => !s.done);
+  useEffect(() => { if (!active.length) return; const h = window.setInterval(() => tick((n) => n + 1), 30_000); return () => window.clearInterval(h); }, [active.length > 0]); // «en N min» se refresca
   const setPort = (p: Sel, v: string) => setPorts((o) => ({ ...o, [p]: v }));
   const protoOpts = (p: Sel) => (
     <Advanced label={t("transfer.opts", { p: protoLabel(p) })} changed={[ports[p] !== portFor(p), p === "ftp" && (passive.min !== "" || passive.max !== "")].filter(Boolean).length}
@@ -227,9 +240,40 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
       </div>
     </Advanced>
   );
+  const lang = useLang();
   const httpHint = "transfer-http-ro";
   return (
     <>
+      {active.length > 0 && (
+        <Section title={t("transfer.board")}>
+          <div className="actions"><button type="button" onClick={() => stopAll(active)}>{t("transfer.board.stopAll")}</button></div>
+          {stopErr && <Notice kind="error">{stopErr}</Notice>}
+          <div className="table-wrap flat">
+            <table>
+              <caption>{t("transfer.board")}</caption>
+              <thead><tr><th>{t("transfer.board.proto")}</th><th>{t("transfer.addr")}</th><th>{t("transfer.board.uploads")}</th><th>{t("transfer.board.until")}</th><th>{t("transfer.board.count")}</th><th><span className="sr">{t("transfer.board.actions")}</span></th></tr></thead>
+              <tbody>
+                {active.map((s) => {
+                  const label = `${protoLabel(s.ready.protocol, s.ready.subprotocol)} ${s.ready.listening}`;
+                  return (
+                    <tr key={s.runId}>
+                      <td>{protoLabel(s.ready.protocol, s.ready.subprotocol)}</td>
+                      <td className="mono">{s.ready.listening} <CopyButton value={s.ready.listening} label={t("transfer.addr")} /></td>
+                      <td>{s.ready.recvDir ? t("transfer.board.yes") : t("transfer.board.no")}</td>
+                      <td>{t("transfer.board.untilAt", { time: new Date(s.until).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), n: Math.max(0, Math.ceil((s.until - Date.now()) / 60_000)) })}</td>
+                      <td className="num">{s.count}{s.rejected > 0 && ` (${t("transfer.board.rej", { n: s.rejected })})`}</td>
+                      <td>
+                        <button type="button" className="quiet sm" aria-label={t("transfer.board.detail", { p: label })} onClick={() => detail(s)}>{t("transfer.board.detailBtn")}</button>
+                        <button type="button" className="sm" aria-label={t("transfer.board.stop", { p: label })} onClick={() => stopAll([s])}>{t("common.stop")}</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
       <Section title={t("transfer.form.server")}>
         <fieldset>
           <legend>{t("transfer.protos")}</legend>
@@ -279,7 +323,7 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
       </Section>
       {servers.length === 0 && <EmptyState icon="upload" title={t("transfer.servers.none")} />}
       {servers.map((s) => (
-        <Card key={s.runId} core={core} s={s} onStop={() => stop(s)} onRemove={() => setServers((l) => l.filter((x) => x.runId !== s.runId))} />
+        <Card key={s.runId} core={core} s={s} onStop={() => stopAll([s])} onRemove={() => setServers((l) => l.filter((x) => x.runId !== s.runId))} />
       ))}
     </>
   );

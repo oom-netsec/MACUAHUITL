@@ -3175,6 +3175,21 @@ export const es = {
   "transfer.err.passive": "El rango pasivo necesita mínimo y máximo (1 a 65535), con el mínimo menor o igual al máximo.",
   "need.proto": "elegir al menos un protocolo",
   "transfer.fail": "{p} · {port}: {msg}",
+  "transfer.board": "Servicios activos",
+  "transfer.board.stopAll": "Detener todo",
+  "transfer.board.proto": "Protocolo",
+  "transfer.board.uploads": "Subidas",
+  "transfer.board.until": "Hasta",
+  "transfer.board.count": "Transferencias",
+  "transfer.board.actions": "Acciones",
+  "transfer.board.yes": "Sí",
+  "transfer.board.no": "No",
+  "transfer.board.untilAt": "{time} (en {n} min)",
+  "transfer.board.rej": "{n} rechazadas",
+  "transfer.board.rej.one": "1 rechazada",
+  "transfer.board.detailBtn": "Ver detalle",
+  "transfer.board.detail": "Ver detalle de {p}",
+  "transfer.board.stop": "Detener {p}",
 };
 
 export type Key = keyof typeof es;
