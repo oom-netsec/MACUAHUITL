@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { NavContext, type Delivery } from "../../app/activity";
 import userEvent from "@testing-library/user-event";
 import { TerminalView } from "./TerminalView";
 import { fakeCore } from "../../lib/fake";
@@ -238,4 +239,16 @@ test("un host telnet con credencial dice «Telnet · credencial en claro»", asy
   const c2 = fakeCore({ ...fakeInventory([{ ...telnetHost, credentialId: cred.id }]), listCredentials: vi.fn(async () => [cred]) });
   render(<TerminalView core={c2} />);
   expect((await screen.findByRole("button", { name: "Conectar a OLD-SW" })).closest("li")).toHaveTextContent("Telnet · credencial en claro");
+});
+
+test("la paleta abre un host telnet por terminal-host igual que el clic en la libreta; un id que no existe no abre nada", async () => {
+  const core = telnetCore();
+  const ui = (inbox: Record<string, Delivery>) => <NavContext.Provider value={{ go: () => {}, inbox }}><TerminalView core={core} /></NavContext.Provider>;
+  const view = render(ui({}));
+  await screen.findByRole("button", { name: "Conectar a OLD-SW" });
+  view.rerender(ui({ "terminal-host": { data: "f".repeat(32), n: 1 } }));
+  await waitFor(() => expect(core.listHosts).toHaveBeenCalled());
+  view.rerender(ui({ "terminal-host": { data: telnetHost.id, n: 2 } }));
+  await waitFor(() => expect(core.terminalOpen).toHaveBeenCalledTimes(1));
+  expect((core.terminalOpen as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual({ name: "OLD-SW", hostId: telnetHost.id, accept: [], rows: expect.any(Number), cols: expect.any(Number) });
 });
