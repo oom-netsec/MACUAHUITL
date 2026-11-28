@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TransferView } from "./TransferView";
 import { fakeCore } from "../../lib/fake";
 import { CoreContext } from "../../app/activity";
-import type { TransferServeParams } from "./api";
+import type { TransferReady, TransferServeParams } from "./api";
 
 // Servidor unificado: casillas de protocolo, apertura múltiple, fallos parciales y tablero.
 const ifaces = [{ name: "eth0", up: true, loopback: false, addresses: ["192.0.2.10/24"], hardwareAddr: "" }];
@@ -14,6 +14,13 @@ const setup = (over = {}) => {
   render(<CoreContext.Provider value={core}><TransferView core={core} /></CoreContext.Provider>);
   return core;
 };
+const ready = (o: Partial<TransferReady> = {}): TransferReady => ({
+  serverId: "s1", protocol: "tftp", listening: "192.0.2.10:69", hint: "", user: "", password: "", fingerprints: null, recvDir: "", fromDir: "/srv/img", files: [], ...o,
+});
+const denied = (port: string) => ({
+  error: `rpc error: code = FailedPrecondition desc = Linux no deja abrir el puerto ${port}`,
+  errorInfo: { code: "FailedPrecondition", reason: "fileserve.err.port_denied", metadata: { port, cmd: `sudo sysctl x=${port}` } },
+});
 const box = (n: string) => screen.getByRole("checkbox", { name: n });
 const pick = (n: string) => userEvent.click(box(n));
 const open = () => userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
@@ -107,4 +114,51 @@ test("con TFTP y recibir, las IP permitidas son obligatorias y salen a la vista"
   await open();
   expect(await screen.findByRole("alert")).toHaveTextContent("TFTP: Recibir por TFTP exige");
   expect(core.transferServe).not.toHaveBeenCalled();
+});
+
+test("fallo parcial: FTP termina con done sin ready, TFTP abre y sigue; la lista dice «FTP · 21» con su orden", async () => {
+  const core = setup();
+  await fill("TFTP", "FTP");
+  await open();
+  act(() => core.emitTransfer({ runId: "run-tftp", ready: ready() }));
+  act(() => core.emitTransfer({ runId: "run-ftp", done: true, ...denied("21") }));
+  const list = await screen.findByRole("alert");
+  expect(list).toHaveTextContent("FTP · 21: Linux no deja abrir el puerto 21");
+  expect(list).not.toHaveTextContent("TFTP ·");
+  expect(within(list).getByText("sudo sysctl x=21")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "TFTP 192.0.2.10:69" })).toBeInTheDocument();
+  await open(); // un clic nuevo limpia la lista anterior
+  await act(async () => {});
+  expect(screen.queryByText("sudo sysctl x=21")).toBeNull();
+});
+
+test("el done del bind puede llegar antes de que resuelva la promesa del runId: se reconcilia", async () => {
+  let resolveFtp: (id: string) => void = () => {};
+  const core = setup({ transferServe: vi.fn((p: TransferServeParams) => (p.protocol === "ftp" ? new Promise<string>((r) => { resolveFtp = r; }) : Promise.resolve(`run-${p.protocol}`))) });
+  await fill("TFTP", "FTP");
+  await open();
+  act(() => core.emitTransfer({ runId: "run-ftp", done: true, ...denied("21") }));
+  expect(screen.queryByRole("alert")).toBeNull(); // aún no se sabe de qué protocolo es
+  await act(async () => resolveFtp("run-ftp"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("FTP · 21: Linux no deja abrir el puerto 21");
+});
+
+test("el tope de servidores del núcleo rechaza solo al protocolo que no cupo, con su motivo", async () => {
+  const full = Object.assign(new Error("rpc error: code = ResourceExhausted desc = demasiados servidores abiertos (máximo 4)"), { cause: { code: "ResourceExhausted", reason: "transfer.svc.max_servers", metadata: { max: "4" } } });
+  setup({ transferServe: vi.fn(async (p: TransferServeParams) => { if (p.protocol === "http") throw full; return `run-${p.protocol}`; }) });
+  await fill("TFTP", "HTTP");
+  await open();
+  const list = await screen.findByRole("alert");
+  expect(list).toHaveTextContent("HTTP · 80: demasiados servidores abiertos (máximo 4)");
+  expect(list).not.toHaveTextContent("TFTP");
+});
+
+test("dos protocolos que fallan salen en dos líneas, cada una con el suyo", async () => {
+  const core = setup();
+  await fill("TFTP", "FTP");
+  await open();
+  act(() => core.emitTransfer({ runId: "run-ftp", done: true, ...denied("21") }));
+  act(() => core.emitTransfer({ runId: "run-tftp", done: true, ...denied("69") }));
+  const items = within(await screen.findByRole("alert")).getAllByRole("listitem");
+  expect(items.map((i) => i.textContent)).toEqual([expect.stringMatching(/^FTP · 21:/), expect.stringMatching(/^TFTP · 69:/)]);
 });

@@ -121,7 +121,7 @@ test("el registro en vivo, Detener y la lista que sobrevive al cambiar de pesta�
   expect(screen.queryByRole("group", { name: /TFTP/ })).not.toBeInTheDocument();
 });
 
-test.skip("un servidor que no llega a abrir muestra el error del núcleo", async () => {
+test("un servidor que no llega a abrir muestra el error del núcleo", async () => {
   const core = await openServer(setup());
   act(() => core.emitTransfer({ runId: "r1", done: true, error: "rpc error: code = InvalidArgument desc = carpeta sensible" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("carpeta sensible");
@@ -144,7 +144,7 @@ test("el puerto estándar negado por el sistema muestra la orden de sysctl para 
   await waitFor(() => expect(screen.queryByText(cmd)).toBeNull());
 });
 
-test.skip("el bind negado llega por el evento de cierre (StartServer es un stream) y también muestra la orden", async () => {
+test("el bind negado llega por el evento de cierre (StartServer es un stream) y también muestra la orden", async () => {
   const cmd = "echo 'net.ipv4.ip_unprivileged_port_start=69' | sudo tee /etc/sysctl.d/60-macuahuitl.conf && sudo sysctl --system";
   const core = await openServer(setup());
   act(() => core.emitTransfer({ runId: "r1", done: true, error: "rpc error: code = FailedPrecondition desc = Linux no deja abrir el puerto 69",

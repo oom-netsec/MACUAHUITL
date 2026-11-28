@@ -145,6 +145,9 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
   const [fails, setFails] = useState<Fail[]>([]); // los que no abrieron; los demás siguen
   const [servers, setServers] = useState<Srv[]>([]);
   const seen = useRef(new Set<string>());
+  // runId -> protocolo que lo pidió. Un done de bind puede llegar antes que la promesa del runId: se guarda y se reconcilia en cuanto se sabe de quién es.
+  const runs = useRef(new Map<string, { proto: Sel; port: string }>());
+  const orphans = useRef(new Map<string, { msg: string; info?: ErrInfo }>());
 
   const { ips, err: loadErr, clear: clearLoadErr } = useLocalIPs(core);
 
@@ -164,6 +167,11 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
       batch.flush(); // ninguna línea pendiente se pierde ni queda después del cierre
       const msg = e.error && errorText(new Error(e.error));
       if (seen.current.has(e.runId)) setServers((l) => l.map((s) => (s.runId === e.runId ? { ...s, done: true, error: msg || undefined, cleanup: e.cleanup } : s)));
+      else if (msg) { // sin tarjeta: el servidor no llegó a abrir (bind negado u ocupado, carpeta o regla inválida); StartServer es un stream
+        const r = runs.current.get(e.runId);
+        if (r) setFails((l) => [...l, mkFail(r.proto, r.port, msg, e.errorInfo)]);
+        else orphans.current.set(e.runId, { msg, info: e.errorInfo });
+      }
     }
   }), [core, batch.push, batch.flush]);
   useBusy(servers.some((s) => !s.done));
@@ -195,7 +203,11 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
     try {
       const res = await Promise.allSettled(chosen.map((p) => core.transferServe(params(p))));
       res.forEach((r, i) => {
-        if (r.status === "rejected") setFails((l) => [...l, mkFail(chosen[i], ports[chosen[i]], errorText(r.reason), errInfo(r.reason))]);
+        const [proto, port] = [chosen[i], ports[chosen[i]]];
+        if (r.status === "rejected") return setFails((l) => [...l, mkFail(proto, port, errorText(r.reason), errInfo(r.reason))]);
+        runs.current.set(r.value, { proto, port });
+        const o = orphans.current.get(r.value);
+        if (o) { orphans.current.delete(r.value); setFails((l) => [...l, mkFail(proto, port, o.msg, o.info)]); }
       });
     } finally {
       setStarting(false);
