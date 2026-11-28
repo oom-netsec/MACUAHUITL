@@ -265,6 +265,7 @@ func (r *Recorder) outLine(l string) {
 		// Desde un eco enmascarado hasta el siguiente prompt, lo que no es syslog ni aviso del equipo
 		// es el resto del eco (partido por logs asíncronos): se tapa entero.
 		out = "<MASKED:secret>"
+		_, keep = r.stream.LineS1(l) // el flujo también la ve: una cabecera de llave abre el bloque aunque se tape como eco
 		if r.pi < len(r.sent) {
 			// El eco ya completó la línea enviada: lo que siga es salida normal.
 			if r.acc += l; r.acc == r.sent[r.pi] {
