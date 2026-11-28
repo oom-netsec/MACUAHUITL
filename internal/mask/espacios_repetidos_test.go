@@ -35,7 +35,10 @@ func TestEspaciosRepetidosTrasLaClave(t *testing.T) {
 		"enable secret 5  $1$Zq7a", "username u password 0  Zq7a", " ip ospf message-digest-key 1 md5 7  Zq7a", "tacacs-server key 7  Zq7a",
 		" authentication key eigrp 100 0  Zq7a key-id 1", "snmp-server user U G v3 auth sha-2 256  Zq7a priv aes 256 Zq7b",
 		// La cadena desescapa «\"»: lo visible se compara también desescapado.
-		`username u password  0  ab\"Zq7a`} {
+		`username u password  0  ab\"Zq7a`,
+		// Una regla de dentro de la palabra (url, JSON, XML) tapa solo un pedazo en el original: lo que queda a la vista cuenta.
+		"enable secret  ftp://u:pw@h/Zq7a", " key-string \thttp://u:p@Zq7a", "snmp-server\vcommunity http://u:p@Zq7b", `enable ` + "\t" + `secret "key":"u:p@"Zq7a`,
+		"no username u password 0 \f<key>u:p@</key>Zq7a"} {
 		if p, out := fugaEspacios(l, "Zq7"); p != "" || out != "" {
 			t.Errorf("%q (%s): %q", l, p, out)
 		}

@@ -442,15 +442,32 @@ func needsTwin(s string) bool {
 
 // asciiOnlyTwin: la copia se pide solo por espacios ASCII repetidos (sin bytes altos): vale solo si tapa algo que la cadena
 // sobre el original no tapa; si no, tapar sobre la copia solo estira y cambia de tipo lo que ya estaba tapado.
-func asciiOnlyTwin(orig, n string, idx []int, chain func(string) string) bool {
+func asciiOnlyTwin(orig string, sp [][2]int, idx []int, chain func(string) string) bool {
 	if hasHigh(orig) {
 		return false
 	}
-	seen := maskedMarker.ReplaceAllString(chain(orig), " ")
-	for _, s := range diffSpans(n, chain(n)) {
+	raw := chain(orig)
+	seen := maskedMarker.ReplaceAllString(raw, " ")
+	// Lo que queda a la vista de una palabra tapada a medias («ftp://u:<MASKED:url-password>@h/X»): sus pedazos.
+	var frags []string
+	for _, w := range strings.Fields(maskedMarker.ReplaceAllString(raw, "\x00")) {
+		if strings.Contains(w, "\x00") {
+			for _, p := range strings.Split(w, "\x00") {
+				if p != "" {
+					frags = append(frags, p)
+				}
+			}
+		}
+	}
+	for _, s := range sp {
 		for _, f := range strings.Fields(orig[idx[s[0]]:idx[s[1]]]) {
 			if strings.Contains(seen, f) || strings.Contains(seen, unescapeQuotes(f)) { // la cadena desescapa «\"» (quoted)
 				return false
+			}
+			for _, p := range frags {
+				if strings.Contains(f, p) || strings.Contains(unescapeQuotes(f), p) {
+					return false
+				}
 			}
 		}
 	}
@@ -467,10 +484,13 @@ func twinSpans(orig string, chain func(string) string) [][2]int {
 		return nil
 	}
 	n, idx := normOne(orig)
-	if n == orig || asciiOnlyTwin(orig, n, idx, chain) {
+	if n == orig {
 		return nil
 	}
 	sp := diffSpans(n, chain(n))
+	if sp == nil || asciiOnlyTwin(orig, sp, idx, chain) {
+		return nil
+	}
 	for i := range sp {
 		// Hasta los bordes de la palabra: el desescape de «\"» en la cadena también cuenta como cambio, y un tramo a
 		// media palabra dejaba que la 2.ª pasada tapara la palabra entera (fuzz). Así se tapa de más, nunca de menos.

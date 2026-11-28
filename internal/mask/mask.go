@@ -420,7 +420,8 @@ func (s *Stream) LineS1(raw string) (string, bool) {
 		pre := *s
 		pre.counts = map[string]int{}
 		s.twin = twinSpans(line, func(n string) string {
-			t, _ := pre.line1(n + eol)
+			p := pre // una copia por llamada: line1 cambia el estado y la cadena corre varias veces por línea
+			t, _ := p.line1(n + eol)
 			return strings.TrimSuffix(t, eol)
 		})
 	}
