@@ -32,7 +32,9 @@ func FuzzApply(f *testing.F) {
 		}
 		// También con espacios Unicode y una comilla de cola: sin bytes altos la copia normalizada (twinSpans) no corre.
 		for _, l := range []string{"username u password 0 " + fuzzSeed, "username u password\u00a00 " + fuzzSeed + `".`, "username u password 0\u2003" + fuzzSeed + `",`, `tacacs-server key "` + fuzzSeed + `\".x"` + "\u00a0x",
-			`username u password "ab\" ` + fuzzSeed + `"`, `enable secret "ab ` + fuzzSeed + `\"`, `username u password 0 "ab\"cd" ` + fuzzSeed} {
+			`username u password "ab\" ` + fuzzSeed + `"`, `enable secret "ab ` + fuzzSeed + `\"`, `username u password 0 "ab\"cd" ` + fuzzSeed,
+			"enable secret  " + fuzzSeed, "username u password\t0\t" + fuzzSeed, "enable secret\v" + fuzzSeed, "enable secret 5  $1$" + fuzzSeed,
+			`username u password  0  ab\"` + fuzzSeed} {
 			sec, _ := Apply(plat, text+"\n"+l+"\n")
 			if strings.Contains(sec, fuzzSeed) {
 				t.Fatalf("SEGURIDAD: el secreto sembrado se filtró (%q): %q", plat, sec)
@@ -51,7 +53,7 @@ func FuzzStream(f *testing.F) {
 		}
 		st := Stream{Platform: fuzzPlatforms[int(p)%len(fuzzPlatforms)], MaxSkip: 50}
 		var out strings.Builder
-		for _, raw := range strings.SplitAfter(text+"\nusername u password 0 "+fuzzSeed+"\n", "\n") {
+		for _, raw := range strings.SplitAfter(text+"\nusername u password 0 "+fuzzSeed+"\nenable secret  "+fuzzSeed+"\n", "\n") {
 			if l, ok := st.Line(raw); ok {
 				out.WriteString(l)
 			}

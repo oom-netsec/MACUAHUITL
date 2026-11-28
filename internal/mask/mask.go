@@ -414,13 +414,14 @@ func (s *Stream) LineS1(raw string) (string, bool) {
 		s.shadow.line1(raw)
 		return raw, true
 	}
-	if line, eol := splitEOL(raw); hasHigh(line) {
+	if line, eol := splitEOL(raw); needsTwin(line) && (hasHigh(line) || strings.ContainsAny(line, "\v\f") || secretHint(line)) { // una fila de tabla sin pistas no paga la 2.ª pasada
 		// Las reglas de configuración impresa solo ven el espacio ASCII (NBSP entre «api-key» y el valor): se corre la misma
 		// cadena sobre la copia normalizada, con el estado de antes de esta línea, y lo que tape se corta sobre S1 en CutLine.
 		pre := *s
 		pre.counts = map[string]int{}
 		s.twin = twinSpans(line, func(n string) string {
-			t, _ := pre.line1(n + eol)
+			p := pre // una copia por llamada: line1 cambia el estado y la cadena corre varias veces por línea
+			t, _ := p.line1(n + eol)
 			return strings.TrimSuffix(t, eol)
 		})
 	}
@@ -473,7 +474,9 @@ func (s *Stream) CutLine(raw, s1 string) string {
 	if s.counts == nil {
 		s.counts = map[string]int{}
 	}
-	s.counts["secret"] += n
+	if n > 0 { // sin tapado nuevo no se anota «secret: 0» en los conteos
+		s.counts["secret"] += n
+	}
 	return cutOut + eol
 }
 
