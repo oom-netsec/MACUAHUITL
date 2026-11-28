@@ -1,6 +1,6 @@
 # Servidor SSH unificado (SCP y SFTP en un solo servidor)
 
-Estado: mini-plan, sin código. Backend. Es el contrato que pide Front en §6 de su plan del ServerPanel unificado
+Estado: mini-plan, sin código. Va dentro del PR de implementación. Backend. Es el contrato que pide Front en §6 de su plan del ServerPanel unificado
 (rama `front/transfer-unificado`).
 
 ## Hoy
@@ -16,11 +16,12 @@ Estado: mini-plan, sin código. Backend. Es el contrato que pide Front en §6 de
 
 ### 1. Protocolo `ssh`
 
-- **`StartServerRequest.protocol`** acepta `ssh`.
-  - `scp` y `sftp` siguen aceptados como alias de `ssh`: no se rechazan, para no romper scripts de `mctl`.
-  - Un alias abre el mismo servidor unificado, con los dos subprotocolos.
-  - Puerto por omisión 22, como hoy.
-- **Lo que responde el núcleo dice siempre `ssh`**, también cuando se pidió con un alias:
+- **`StartServerRequest.protocol`** acepta `ssh`, que abre un servidor con los dos subprotocolos.
+  - `scp` y `sftp` siguen aceptados y abren solo el suyo, como hoy: quien pide uno no expone el otro sin saberlo.
+  - Puerto por omisión 22 en los tres.
+- **`subprotocol` del servidor:** en `ServerReady` (13) y `ServerInfo` (11). Dice cuál está encendido: `scp` o `sftp`
+  si se pidió uno solo, vacío si es `ssh` con los dos.
+- **Lo que responde el núcleo dice siempre `ssh`**, también cuando se pidió `scp` o `sftp`:
   - `ServerReady.protocol`;
   - `ServerInfo.protocol`;
   - `TransferSession.protocol`;
@@ -72,11 +73,11 @@ Hoy el núcleo no extiende ni recorta un servidor abierto, así que el valor no 
 
 - `fileserve`:
   - `Proto` acepta `ssh`;
-  - `session` atiende `exec scp` y `subsystem sftp` en el mismo servidor;
+  - `session` atiende `exec scp` y `subsystem sftp` en el mismo servidor, cada uno solo si está encendido;
   - `Transfer` gana `Sub`;
   - `standard`, `RedirectHint` y los hints conocen `ssh`.
 - `service/transfer`:
-  - normaliza los alias a `ssh` al validar;
+  - pasa `scp` y `sftp` a `ssh` con su subprotocolo al validar;
   - `defaultPort["ssh"] = 22`;
   - `expires` en `ready` y en `ListServers`;
   - `subprotocol` en sesiones, rechazos y JSON;
@@ -87,7 +88,7 @@ Hoy el núcleo no extiende ni recorta un servidor abierto, así que el valor no 
 
 Pruebas, que fallan primero:
 - un servidor `ssh` acepta un `scp` y un `sftp` reales en el mismo puerto, y cada sesión y su auditoría dicen su `sub`;
-- el alias `scp` responde `protocol=ssh`;
+- `scp` responde `protocol=ssh`, `subprotocol=scp` y rechaza `subsystem sftp` (y al revés), con su rechazo auditado;
 - `expires` vale arranque + duración, con la acotada a 24 h y la de 0 → 30 min;
 - el quinto servidor da `transfer.svc.max_servers`;
 - `hint ssh` da la regla del 22;
