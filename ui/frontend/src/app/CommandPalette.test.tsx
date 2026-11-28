@@ -32,8 +32,7 @@ test.each([["tftp", "Transferencias"], ["boveda", "Bóveda"], ["vault", "Bóveda
   expect(names().some((n) => n?.startsWith(name))).toBe(true);
 });
 
-test("el prefijo va antes que la subsecuencia y los recientes ganan los empates", async () => {
-  localStorage.setItem("macuahuitl.recientes", JSON.stringify(["calc/vlsm"]));
+test("el prefijo va antes que la subsecuencia", async () => {
   const { input } = setup();
   await userEvent.type(input, "vlsm");
   // «VLSM» como pestaña de Calculadoras: coincide por nombre completo antes que cualquier alias suelto
@@ -41,6 +40,23 @@ test("el prefijo va antes que la subsecuencia y los recientes ganan los empates"
   await userEvent.clear(input);
   await userEvent.type(input, "ssh");
   expect(names()[0]).toMatch(/SSH|Terminal/i);
+});
+
+// «ac» empata (por el grupo «Acceso») a SSH, Consola serie y Transferencias; ACL va antes por prefijo.
+test("los recientes ganan los empates de puntuación entre módulos", async () => {
+  const pos = async () => { const { input } = setup(); await userEvent.type(input, "ac"); const n = names(); return [n.findIndex((x) => x?.startsWith("Consola")), n.findIndex((x) => x?.startsWith("SSH"))]; };
+  const [c0, s0] = await pos();
+  expect(s0).toBeLessThan(c0); // manifiesto: SSH antes que Consola
+  document.body.innerHTML = "";
+  localStorage.setItem("macuahuitl.recientes", JSON.stringify(["console"]));
+  const [c1, s1] = await pos();
+  expect(c1).toBeLessThan(s1);
+});
+
+test("sin resultados la región en vivo lo anuncia", async () => {
+  const { input } = setup();
+  await userEvent.type(input, "zzzzqq");
+  expect(screen.getByRole("dialog").querySelector("[aria-live=polite]")).toHaveTextContent("Sin resultados para «zzzzqq»");
 });
 
 test("Inicio, Fin, Av Pág y flechas mueven la opción activa; el combobox apunta a una opción existente", async () => {
@@ -157,8 +173,10 @@ describe("libreta de equipos y submenú", () => {
     render(<I18nProvider><CoreContext.Provider value={core}><CommandPalette onGo={vi.fn()} onClose={onClose} actions={[]} /></CoreContext.Provider></I18nProvider>);
     await userEvent.type(screen.getByRole("combobox"), "sw");
     await userEvent.click(await screen.findByRole("option", { name: /SW-CORE/ }));
+    await userEvent.type(screen.getByRole("combobox"), "term");
     await userEvent.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox")).toHaveValue(""); // la búsqueda del equipo no se queda al volver
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalled();
   });

@@ -146,7 +146,7 @@ export function CommandPalette({ onGo, onClose, actions }: { onGo: (id: string, 
       choose(flat[cur]);
     } else if (e.key === "Escape" || (e.key === "Backspace" && host && !q)) {
       e.preventDefault();
-      if (host) { setHost(null); setSel(0); } else if (e.key === "Escape") onClose(); // un segundo Escape cierra
+      if (host) { setHost(null); setQ(""); setSel(0); } else if (e.key === "Escape") onClose(); // un segundo Escape cierra
     } else if (e.key === "Tab") {
       e.preventDefault(); // el foco se queda en la búsqueda mientras la paleta está abierta
     }
@@ -185,7 +185,7 @@ export function CommandPalette({ onGo, onClose, actions }: { onGo: (id: string, 
             </li>
           ))}
         </ul>
-        <div className="sr" aria-live="polite">{searching ? t("shell.palette.searching") : q && flat.length ? t(flat.length === 1 ? "shell.palette.results.one" : "shell.palette.results", { n: flat.length }) : ""}</div>
+        <div className="sr" aria-live="polite">{searching ? t("shell.palette.searching") : !flat.length ? t("shell.palette.empty", { q }) : q ? t(flat.length === 1 ? "shell.palette.results.one" : "shell.palette.results", { n: flat.length }) : ""}</div>
         {!flat.length && <p className="palette-empty">{t("shell.palette.empty", { q })}</p>}
         <div className="palette-foot" aria-hidden="true">
           <span><kbd>↑</kbd> <kbd>↓</kbd> {t("shell.palette.move")}</span>
