@@ -137,13 +137,16 @@ func TestSkippedRoundAudited(t *testing.T) {
 }
 
 func TestReadOnlyCallsDontResetIdle(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.IdleLock = 300 * time.Millisecond })
+	// Reloj del núcleo manual: la preparación no vence el plazo de inactividad por lenta que sea (antes, con el reloj real y
+	// 300 ms, un runner lento cerraba la bóveda dentro de ready).
+	h := newHarnessReloj(t, func(o *Options) { o.IdleLock = 300 * time.Millisecond })
 	h.ready(t)
-	deadline := time.Now().Add(900 * time.Millisecond)
-	for time.Now().Before(deadline) {
+	h.reloj.Avanza(time.Second) // pasa el plazo sin actividad
+	// Las consultas no cuentan como actividad: el vigía (cada IdleLock/4 de tiempo real) cierra la bóveda igual.
+	for deadline := time.Now().Add(10 * time.Second); h.core.vaultState() != v1.VaultState_VAULT_STATE_LOCKED && time.Now().Before(deadline); {
 		h.vault.Status(ctx(t), &v1.StatusRequest{})
 		h.patrol.ListJobs(ctx(t), &v1.ListJobsRequest{})
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	if st := h.core.vaultState(); st != v1.VaultState_VAULT_STATE_LOCKED {
 		t.Fatalf("polling kept the vault open: %v", st)
