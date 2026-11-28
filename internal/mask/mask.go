@@ -22,8 +22,9 @@ type rule struct {
 const (
 	typ = `(?:[0-9] )?` // tipo de cifrado opcional («0 », «7 »…)
 	// El valor es una palabra o una cadena entre comillas (NX-OS: "ab cd"); sigue el resto de la línea. Lo pegado tras
-	// la comilla de cierre también es del valor («"ab"cd»): la 1.ª alternativa es quotedValue.
-	val = `("[^"]*"\S*|\S+)(.*)$`
+	// la comilla de cierre también es del valor («"ab"cd»): la 1.ª alternativa es quotedValue. Una comilla escapada («\"»)
+	// no cierra la cadena; si así no hay cierre, la comilla de antes sí lo era («"ab cd\"», una clave que acaba en «\»).
+	val = `("(?:[^"\\]|\\.)*"\S*|"[^"]*"\S*|\S+)(.*)$`
 	// Llave de 0 a 9 o «hex» antes del valor (IKEv2: «pre-shared-key hex 4C45…»; ASA: «pre-shared-key hex …»).
 	hexTyp = `(?:(?:[0-9]|hex) )?`
 )
@@ -1016,9 +1017,10 @@ func valueLen(s string) int {
 	return wordLen(s)
 }
 
-var quotedValue = regexp.MustCompile(`^"[^"]*"\S*`)
+var quotedValue = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|"[^"]*")\S*`)
 
-// onlyQuoted: el valor es una cadena entre comillas sin nada pegado.
+// onlyQuoted: el valor es una cadena entre comillas sin nada pegado. Una comilla escapada adentro («"ab\"cd"») no cuenta
+// como cerrada: el tipo 0 sigue tapando hasta el fin de la línea, que es lo seguro.
 func onlyQuoted(v string) bool {
 	return len(v) >= 2 && v[0] == '"' && strings.IndexByte(v[1:], '"') == len(v)-2
 }
