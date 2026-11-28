@@ -3162,4 +3162,9 @@ export const en: Record<Key, string> = {
   "shell.palette.results.one": "1 result",
   "shell.action.patrolNew": "New Patrol job",
   "shell.action.vaultBackup": "Export vault backup",
+  "shell.palette.hosts": "Hosts",
+  "shell.palette.hostTitle": "Actions for {name}",
+  "shell.palette.openTerminal": "Open terminal",
+  "shell.palette.searching": "Searching hosts…",
+  "shell.palette.back": "back",
 };

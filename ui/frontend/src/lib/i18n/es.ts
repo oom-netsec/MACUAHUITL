@@ -3161,6 +3161,11 @@ export const es = {
   "shell.palette.results.one": "1 resultado",
   "shell.action.patrolNew": "Nuevo trabajo de Patrol",
   "shell.action.vaultBackup": "Exportar respaldo de la bóveda",
+  "shell.palette.hosts": "Equipos",
+  "shell.palette.hostTitle": "Acciones para {name}",
+  "shell.palette.openTerminal": "Abrir terminal",
+  "shell.palette.searching": "Buscando equipos…",
+  "shell.palette.back": "volver",
 };
 
 export type Key = keyof typeof es;

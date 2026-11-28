@@ -4,6 +4,9 @@ import { fakeCore } from "../lib/fake";
 import userEvent from "@testing-library/user-event";
 import { CommandPalette } from "./CommandPalette";
 import { I18nProvider } from "../lib/i18n";
+import { CoreContext } from "./activity";
+import { DEVICE_ACTIONS, paletteDeviceActions } from "../components/deviceActions";
+import type { Host } from "../modules/inventory/api";
 
 const setup = (over: { actions?: React.ComponentProps<typeof CommandPalette>["actions"] } = {}) => {
   const onGo = vi.fn();
@@ -91,4 +94,78 @@ describe("acciones que solo navegan", () => {
     await waitFor(() => expect(document.activeElement?.id).toBe("vault-backup"));
     expect(calls.filter((c) => mutating.test(c))).toEqual([]);
   });
+});
+
+describe("libreta de equipos y submenú", () => {
+  const host = { id: "a1", name: "SW-CORE", address: "10.0.0.1", port: 22, platform: "ios", folder: "", tags: [], credentialId: "c1", credentialLabel: "SECRETO-ETIQUETA", notes: "NOTA-PRIVADA", startCommand: "", protocol: "ssh" } as unknown as Host;
+  const mount = (listHosts: (f?: { query?: string }) => Promise<Host[]>) => {
+    const core = fakeCore({ listHosts: vi.fn(listHosts) });
+    const onGo = vi.fn();
+    render(<I18nProvider><CoreContext.Provider value={core}><CommandPalette onGo={onGo} onClose={vi.fn()} actions={[]} /></CoreContext.Provider></I18nProvider>);
+    return { core, onGo, input: screen.getByRole("combobox") };
+  };
+
+  test("con 1 carácter no consulta; con 2 sí, sin credencial ni notas en el DOM", async () => {
+    const { core, input } = mount(async () => [host]);
+    await userEvent.type(input, "s");
+    await new Promise((r) => setTimeout(r, 250));
+    expect(core.listHosts).not.toHaveBeenCalled();
+    await userEvent.type(input, "w");
+    expect(await screen.findByRole("option", { name: /SW-CORE/ })).toHaveTextContent("10.0.0.1 · ssh");
+    expect(core.listHosts).toHaveBeenCalledWith({ query: "sw" });
+    expect(document.body.textContent).not.toMatch(/SECRETO-ETIQUETA|NOTA-PRIVADA/);
+  });
+
+  test("una respuesta vieja no pisa a la nueva", async () => {
+    const slow = new Promise<Host[]>((r) => setTimeout(() => r([{ ...host, name: "VIEJO" }]), 400));
+    const { input } = mount((f) => (f?.query === "sw" ? slow : Promise.resolve([{ ...host, name: "NUEVO" }])));
+    await userEvent.type(input, "sw");
+    await new Promise((r) => setTimeout(r, 200)); // sale la petición lenta
+    await userEvent.type(input, "i");
+    expect(await screen.findByRole("option", { name: /NUEVO/ })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(screen.queryByRole("option", { name: /VIEJO/ })).not.toBeInTheDocument();
+  });
+
+  test("un error del núcleo no deja sección ni mensaje", async () => {
+    const { core, input } = mount(async () => { throw new Error("cerrada"); });
+    await userEvent.type(input, "sw");
+    await waitFor(() => expect(core.listHosts).toHaveBeenCalled());
+    expect(screen.queryByText("Equipos")).not.toBeInTheDocument();
+    expect(screen.queryByText(/cerrada/)).not.toBeInTheDocument();
+  });
+
+  test("elegir un equipo abre sus acciones; Abrir terminal entrega terminal-host; Retroceso vuelve", async () => {
+    const { core, onGo, input } = mount(async () => [host]);
+    await userEvent.type(input, "sw");
+    await userEvent.click(await screen.findByRole("option", { name: /SW-CORE/ }));
+    expect(screen.getByRole("combobox", { name: "Acciones para SW-CORE" })).toBeInTheDocument();
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Abrir terminal", "Consola serie", "Ping", "Traceroute", "Respaldar", "Abrir en Flota", "Copiar IP"]);
+    await userEvent.keyboard("{Backspace}");
+    expect(screen.getByRole("combobox", { name: /Módulo o acción/ })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("combobox"), "sw");
+    await userEvent.click(await screen.findByRole("option", { name: /SW-CORE/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Abrir terminal" }));
+    expect(onGo).toHaveBeenCalledWith("terminal", "a1", "terminal-host");
+    // elegir cualquier acción de navegación no toca el núcleo salvo la lectura de la libreta
+    expect(Object.entries(core).filter(([k, v]) => k !== "listHosts" && vi.isMockFunction(v) && (v as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([]);
+  });
+
+  test("Escape en el submenú vuelve; el segundo cierra", async () => {
+    const onClose = vi.fn();
+    const core = fakeCore({ listHosts: vi.fn(async () => [host]) });
+    render(<I18nProvider><CoreContext.Provider value={core}><CommandPalette onGo={vi.fn()} onClose={onClose} actions={[]} /></CoreContext.Provider></I18nProvider>);
+    await userEvent.type(screen.getByRole("combobox"), "sw");
+    await userEvent.click(await screen.findByRole("option", { name: /SW-CORE/ }));
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+test("la paleta solo ofrece las acciones de equipo con navOnly", () => {
+  const list = [...DEVICE_ACTIONS, { id: "reload", label: "device.ping" as const, navOnly: false }];
+  expect(paletteDeviceActions(list).map((a) => a.id)).not.toContain("reload");
+  expect(paletteDeviceActions().length).toBe(DEVICE_ACTIONS.length);
 });

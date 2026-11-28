@@ -24,6 +24,7 @@ import { useVaultVersion } from "../../lib/vaultSignal";
 import { hostsChanged } from "../inventory/signal";
 import { passwordCreds } from "../vault/api";
 import { HostPicker } from "../inventory/HostPicker";
+import type { Host } from "../inventory/api";
 import { targetOf } from "../../lib/targets";
 import { SavedHosts } from "./SavedHosts";
 import { HostKeyTrust } from "../../components/HostKeyTrust";
@@ -302,6 +303,9 @@ export function TerminalView({ core }: { core: CoreAPI }) {
     return true;
   };
   useInbox("terminal-insert", (data) => { const ins = decodeInsert(data); if (ins) void insert(tool, ins); }); // «Enviar a la terminal» de Scripts
+  const pickHost = (h: Host) => { if (h.protocol === "telnet" || !passwordCreds(creds).some((c) => c.id === h.credentialId)) { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); return; } setProto("ssh"); setOpenHk(null); setDevice(targetOf(h)); setCred(h.credentialId); setTyped(false); };
+  // «Abrir terminal» desde la paleta: el id del host de la libreta; hace lo mismo que elegirlo en el selector.
+  useInbox("terminal-host", (id) => { void core.listHosts().then((l) => { const h = l.find((x) => x.id === id); if (h) pickHost(h); }, () => {}); });
 
   // Huella nueva o cambiada: el aviso compartido (HostKeyTrust) la muestra con la orden para compararla y entrega el par {host, huella}
   // del destino, nunca lo del campo de huellas ni respuestas. Con un host guardado la UI no conoce la dirección: sirve la que informó el
@@ -339,7 +343,7 @@ export function TerminalView({ core }: { core: CoreAPI }) {
     <>
       {/* Cada host abre con su propio protocolo (lo pone el núcleo): la lista sirve aunque el formulario manual esté en Telnet. */}
       <SavedHosts core={core} creds={creds} busy={busy} onConnect={(h) => { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); }} />
-      <HostPicker core={core} disabled={busy} onPick={(h) => { if (h.protocol === "telnet" || !passwordCreds(creds).some((c) => c.id === h.credentialId)) { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); return; } setProto("ssh"); setOpenHk(null); setDevice(targetOf(h)); setCred(h.credentialId); setTyped(false); }} />
+      <HostPicker core={core} disabled={busy} onPick={pickHost} />
       <div className="field-row">
         <Select label={t("ssh.proto")} value={proto} onChange={(v) => { setProto(v); setOpenHk(null); if (v === "telnet") setTyped(true); }} w="sm" options={[["ssh", "SSH"], ["telnet", "Telnet"]]} />
         {<Select label={t("ssh.cred")} value={typed || !credOk ? TYPED : credOk} onChange={(v) => { setTyped(v === TYPED); if (v !== TYPED) setCred(v); }} w="md" options={[...passwordCreds(creds).map((c) => [c.id, `${c.label} (${c.username})`] as [string, string]), [TYPED, t("ssh.credTyped")] as [string, string]]} />}

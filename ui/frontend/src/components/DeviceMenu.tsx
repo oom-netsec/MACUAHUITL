@@ -4,12 +4,7 @@ import { createPortal } from "react-dom";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CoreContext, NavContext } from "../app/activity";
 import { useT } from "../lib/i18n";
-import type { Key } from "../lib/i18n/es";
-
-const ACTIONS: [string, Key][] = [
-  ["terminal", "device.ssh"], ["console", "device.console"], ["ping", "device.ping"], ["traceroute", "device.traceroute"],
-  ["backup", "device.backup"], ["fleet", "device.fleet"],
-];
+import { DEVICE_ACTIONS, pickDeviceAction } from "./deviceActions";
 
 // Menú en el body con posición fija (ni el scroll ni el transform de las filas virtuales lo recortan o desplazan): abajo del botón, o arriba si no cabe.
 // (no la recorta ningún contenedor con scroll): abajo del botón, o arriba si abajo no cabe.
@@ -51,11 +46,7 @@ export function DeviceMenu({ name, address, children }: { name: string; address:
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
     else if (e.key === "Escape") { e.preventDefault(); close(); }
   };
-  // Ping y traceroute son una sola vista («ping»): el destino va a su buzón y la herramienta al buzón «ping-tool».
-  const pick = (id: string) => {
-    if (id !== "traceroute" && id !== "ping") return go(id, address);
-    go("ping", address); go("ping", id, "ping-tool"); // siempre la herramienta: «Ping» tras «Traceroute» tiene que desmarcar Traceroute
-  };
+  const pick = (id: string) => pickDeviceAction(go, id, address);
   const label = t("device.actions", { name });
   return (
     <span className="device-menu" ref={box} onKeyDown={onKey} onContextMenu={(e) => { e.preventDefault(); setOpen(true); }}>
@@ -64,7 +55,7 @@ export function DeviceMenu({ name, address, children }: { name: string; address:
         aria-controls={open ? menu : undefined} onClick={() => setOpen((o) => !o)}>⋯</button>
       {open && createPortal(
         <div ref={pop} className="popover menu fixed" style={pos} role="menu" id={menu} aria-label={label}>
-          {ACTIONS.map(([id, k]) => <button key={id} role="menuitem" className="quiet" onClick={() => { close(false); pick(id); }}>{t(k)}</button>)}
+          {DEVICE_ACTIONS.map(({ id, label }) => <button key={id} role="menuitem" className="quiet" onClick={() => { close(false); pick(id); }}>{t(label)}</button>)}
           <button role="menuitem" className="quiet" onClick={() => { close(); void core?.copyText(address).catch(() => {}); }}>{t("device.copyIp")}</button>
         </div>, document.body)}
     </span>
