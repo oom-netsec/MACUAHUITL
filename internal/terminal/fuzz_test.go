@@ -58,7 +58,15 @@ func FuzzRecorder(f *testing.F) {
 					eco := "\r\nR1(config)#crypto pki import TP pem terminal password Zz9\r\n" + strings.ReplaceAll(llave, "\r", "\r\n") + "\r\n"
 					cuerpo := strings.Index(eco, "MIIE") // desde el cuerpo: partir la cabecera misma lo cubre la red por forma
 					k := cuerpo + n%(len(eco)-cuerpo)
-					r.Output([]byte(eco[:k] + "\r\n*Mar  1 00:00:01.123: %SYS-5-CONFIG_I: Configured from console by vty0\r\n" + eco[k:]))
+					// El primer byte elige el syslog (IOS o IOS-XR) y si llega con su salto a cada lado o pegado al cuerpo.
+					sl, fr := "*Mar  1 00:00:01.123: %SYS-5-CONFIG_I: Configured from console by vty0", "\r\n%s\r\n"
+					if len(p) > 0 {
+						if p[0]&4 != 0 {
+							sl = "RP/0/RP0/CPU0:Nov 28 10:00:00.000 UTC: config[65000]: %MGBL-CONFIG-6-DB_COMMIT : Configuration committed"
+						}
+						fr = []string{"\r\n%s\r\n", "\r\n%s", "%s\r\n", "\r%s\r\n"}[p[0]%4]
+					}
+					r.Output([]byte(eco[:k] + fmt.Sprintf(fr, sl) + eco[k:]))
 					r.Input([]byte("\r\r"))
 					r.Output([]byte("\r\nR1(config)#"))
 				}
