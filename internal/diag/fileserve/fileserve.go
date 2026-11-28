@@ -185,7 +185,17 @@ func redirTarget(loc, ip string) (family, addr string) {
 }
 
 // nftTable es la tabla propia de un servidor: así quitar la regla de uno no toca la de otro.
-func nftTable(proto string, port int) string { return fmt.Sprintf("macuahuitl_%s_%d", proto, port) }
+func nftTable(proto string, port int) string {
+	return fmt.Sprintf("macuahuitl_%s_%d", sshName(proto), port)
+}
+
+// sshName: scp y sftp abren el servidor ssh (uno solo o los dos): la regla que se aplica y la que se quita se llaman igual.
+func sshName(proto string) string {
+	if proto == "scp" || proto == "sftp" {
+		return "ssh"
+	}
+	return proto
+}
 
 // RedirectHint es la regla nftables que el usuario puede aplicar él mismo para que los
 // equipos usen el puerto estándar (69, 21, 22) sin que la app tenga privilegios (ADR 0004).

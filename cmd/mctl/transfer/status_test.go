@@ -80,6 +80,10 @@ func TestLineaDeServeIdioma(t *testing.T) {
 	if got := serveLine(tr, at, cli.T); got != "2026-01-02 08:09:59 UTC  tftp write 172.30.0.2:49989  x?[2J  30 bytes  0s  error " {
 		t.Errorf("got %q", got)
 	}
+	tr.Proto, tr.Subprotocol = "ssh", "scp" // el servidor ssh dice el subprotocolo en vivo, como status y list
+	if got := serveLine(tr, at, cli.T); !strings.Contains(got, "  ssh/scp write ") {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestProgresoImprimeSoloActivas(t *testing.T) {

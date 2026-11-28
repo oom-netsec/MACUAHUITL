@@ -3,7 +3,7 @@ import type { AcceptedKey } from "../../lib/hostkeys";
 // Contrato del módulo con el puente (ui/bridge/transfer.go) y su implementación de Wails.
 import { Events } from "@wailsio/runtime";
 
-export type TransferProto = "tftp" | "ftp" | "scp" | "sftp" | "http";
+export type TransferProto = "tftp" | "ftp" | "ssh" | "scp" | "sftp" | "http"; // el núcleo responde ssh también si se pidió scp o sftp
 
 export interface TransferServeParams {
   protocol: TransferProto; listen: string; allowAny: boolean; files: string[]; fromDir: string;
@@ -15,6 +15,7 @@ export interface TransferReady {
   serverId: string; protocol: TransferProto; listening: string; hint: string; user: string; password: string;
   fingerprints: string[] | null; recvDir: string; fromDir: string; files: string[] | null;
   warnings?: ServerWarning[] | null; // avisos de carpeta (43d-2b): message es texto; cmd, la orden que lo corrige (vacía si no hay una segura)
+  subprotocol?: string; expires?: number; // ssh: scp o sftp si se abrió solo ese (vacío = los dos); expires en unix ms
 }
 export interface ServerWarning { code: string; message: string; cmd: string }
 // Una transferencia o rechazo (JSON de fileserve.Transfer; Duration en nanosegundos).
@@ -23,7 +24,7 @@ export interface TransferLine {
   Dir?: string; dirCode?: "read" | "write"; Path?: string; SHA256?: string; Error?: string; Rejected?: boolean; Cause?: string; // Cause "repeat": petición repetida (HEAD, 304, Range, cortada); no es un rechazo
 }
 export interface TransferEvent { runId: string; ready?: TransferReady; line?: TransferLine; done?: boolean; error?: string; errorInfo?: ErrInfo; cleanup?: string }
-export interface TransferServer { serverId: string; protocol: string; listening: string; started: number; write: boolean; recvDir: string; fromDir: string; transfers: number; rejected: number }
+export interface TransferServer { serverId: string; protocol: string; subprotocol?: string; expires?: number; listening: string; started: number; write: boolean; recvDir: string; fromDir: string; transfers: number; rejected: number }
 export interface TransferResult { path: string; bytes: number; md5: string; sha256: string; verified: string; seconds: number; report: string }
 export interface TransferGetParams {
   url: string; destDir: string; credentialId: string; sha256?: string; md5?: string; sha512?: string;

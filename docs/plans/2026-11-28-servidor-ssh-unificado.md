@@ -27,14 +27,19 @@ Estado: mini-plan, sin código. Va dentro del PR de implementación. Backend. Es
   - `TransferSession.protocol`;
   - `TransferRejection.protocol`;
   - el JSON de `transfer_json`.
-- **Subprotocolo:** en cada transferencia, campo nuevo `subprotocol` con `scp` o `sftp` en:
+- **Subprotocolo:** en cada transferencia y cada rechazo, campo nuevo `subprotocol` con `scp` o `sftp` en:
   - `TransferSession` (campo 15);
   - `TransferRejection` (campo 11);
   - el JSON de `transfer_json`.
 
-  Queda vacío si no es SSH, o si el rechazo llegó antes de elegir subprotocolo (origen negado, autenticación).
-- **Auditoría:** cada transferencia y cada rechazo de un servidor `ssh` lleva `sub=scp` o `sub=sftp`.
-  `transfer.serve.open` dice `proto=ssh`.
+  Queda vacío si no es SSH, o si el rechazo en un servidor `ssh` llegó antes de elegir subprotocolo (origen negado,
+  cupo, autenticación). En un servidor abierto como `scp` o `sftp` es siempre ese.
+- **Rechazos agrupados:** el grupo es (IP, causa, subprotocolo): un `not_found` por scp y otro por sftp van aparte.
+- **Auditoría:** cada transferencia de un servidor `ssh` lleva `sub=scp` o `sub=sftp` (los rechazos no se auditan, se
+  cuentan, como hoy). `transfer.serve.open` y `transfer.serve.close` dicen `proto=ssh`, con `sub=` si se abrió uno solo.
+- **Regla de redirección:** la tabla nft y la regla de Windows se llaman con el nombre canónico (`macuahuitl_ssh_<puerto>`,
+  `MACUAHUITL ssh …`) también si se pidió `scp` o `sftp`: la regla que da el hint, la de `RedirectHint` y la que se quita
+  al cerrar son la misma.
 - **`RedirectHintRequest.protocol`** acepta `ssh`, con estándar 22. `scp` y `sftp` siguen como alias.
 - **`mctl`:**
   - `transfer serve --proto ssh` y `transfer hint ssh PUERTO`;
@@ -93,6 +98,14 @@ Pruebas, que fallan primero:
 - el quinto servidor da `transfer.svc.max_servers`;
 - `hint ssh` da la regla del 22;
 - noegress y archcheck en verde.
+
+## UI (en el mismo PR, acordado con Front)
+
+Lo mínimo para que el panel de hoy no se rompa con `protocol=ssh` hasta el PR del panel unificado:
+- el aviso de algoritmos antiguos también con `ssh`;
+- `nftLeftoverCmd("ssh")` quita las tablas viejas del 2222 (`macuahuitl_scp_2222` y `macuahuitl_sftp_2222`);
+- las órdenes IOS de `ssh` usan el subprotocolo encendido (`scp` si están los dos);
+- `TransferProto`, `subprotocol` y `expires` en `api.ts`.
 
 ## Fuera de alcance
 

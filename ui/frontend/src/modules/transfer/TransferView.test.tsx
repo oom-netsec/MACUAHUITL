@@ -394,6 +394,10 @@ test("la compatibilidad con IOS antiguo está apagada por omisión, se explica y
   act(() => core.emitTransfer({ runId: "r1", ready: ready({ protocol: "scp", listening: "192.0.2.10:2222", user: "mac", password: "pw" }) }));
   const card = await screen.findByRole("group", { name: "SCP 192.0.2.10:2222" });
   expect(within(card).getByText(/ofrece algoritmos SSH débiles/)).toBeInTheDocument();
+  // El núcleo responde ssh (con el subprotocolo) aunque se pidió scp: el aviso sigue.
+  act(() => core.emitTransfer({ runId: "r2", ready: ready({ serverId: "s2", protocol: "ssh", subprotocol: "scp", listening: "192.0.2.10:22", user: "mac", password: "pw" }) }));
+  const card2 = await screen.findByRole("group", { name: "SSH 192.0.2.10:22" });
+  expect(within(card2).getByText(/ofrece algoritmos SSH débiles/)).toBeInTheDocument();
 });
 
 test("la regla de redirección es estrecha, trae cómo quitarla y el cierre la repite", async () => {

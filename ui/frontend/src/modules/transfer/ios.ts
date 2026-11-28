@@ -10,7 +10,7 @@ export function splitListen(addr: string): { host: string; port: number } {
 // Un nombre con controles (salto de línea, ESC…) o de formato (bidi, ancho cero) pegaría una línea de más o una distinta de la que se lee en IOS: no se genera orden para él.
 export const unsafeName = (n: string): boolean => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(n);
 
-export function iosCommands(r: Pick<TransferReady, "protocol" | "listening" | "user" | "password" | "files">, write: boolean, ph: { ip: string; file: string }): string[] {
+export function iosCommands(r: Pick<TransferReady, "protocol" | "subprotocol" | "listening" | "user" | "password" | "files">, write: boolean, ph: { ip: string; file: string }): string[] {
   const { host: h, port } = splitListen(r.listening);
   const ip = /^(0\.0\.0\.0|::)$/.test(h) ? ph.ip : h.includes(":") ? `[${h}]` : h;
   const names = (r.files?.length ? r.files : write ? [] : [ph.file]).filter((n) => !unsafeName(n));
@@ -19,6 +19,7 @@ export function iosCommands(r: Pick<TransferReady, "protocol" | "listening" | "u
     switch (r.protocol) {
       case "ftp": return `ftp://${r.user}:${r.password}@${ip}/${path}`;
       case "scp": case "sftp": return `${r.protocol}://${r.user}@${ip}/${path}`;
+      case "ssh": return `${r.subprotocol || "scp"}://${r.user}@${ip}/${path}`;
       case "http": return `http://${ip}:${port}/${path}`;
       default: return `tftp://${ip}/${path}`;
     }

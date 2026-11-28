@@ -202,7 +202,7 @@ func (s *svc) StartServer(r *v1.StartServerRequest, st v1.TransferService_StartS
 	if err != nil {
 		reason = "error: " + i18n.English(err)
 	}
-	s.d.Audit("transfer.serve.close", listening, fmt.Sprintf("server=%s proto=%s transfers=%d rejected=%d repeated=%d reason=%q", id, r.Protocol, n, rejected, k.repeated.Load(), reason))
+	s.d.Audit("transfer.serve.close", listening, fmt.Sprintf("server=%s proto=%s transfers=%d rejected=%d repeated=%d reason=%q", id, proto+subAudit(sub), n, rejected, k.repeated.Load(), reason))
 	if err != nil {
 		return service.ErrFrom(ctx, codes.Unavailable, err)
 	}

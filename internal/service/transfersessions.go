@@ -49,7 +49,7 @@ type session struct {
 	sampled                                bool
 }
 
-type rejKey struct{ ip, cause string }
+type rejKey struct{ ip, cause, proto string } // proto: en un servidor ssh, scp y sftp van en grupos aparte
 
 type rejection struct {
 	proto, name, err string
@@ -223,7 +223,7 @@ func (s *SessionServer) Reject(t fileserve.Transfer) {
 	}
 	name := shown(t.File)
 	now := s.reg.now()
-	k := rejKey{ip, t.Cause}
+	k := rejKey{ip, t.Cause, t.Proto}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g := s.rej[k]

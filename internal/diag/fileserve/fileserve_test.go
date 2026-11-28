@@ -424,7 +424,7 @@ func TestRedirectHintIsNarrow(t *testing.T) {
 	if h := RedirectHint("scp", "0.0.0.0", 2222); !strings.Contains(h, "ip daddr IP-DE-ESTA-MÁQUINA tcp dport 22") {
 		t.Errorf("0.0.0.0: %s", h)
 	}
-	if hh := ServerHint(Config{Proto: "scp"}, Ready{Addr: "10.0.0.5:2222"}, nil); !strings.Contains(hh, "sudo nft delete table ip macuahuitl_scp_2222") {
+	if hh := ServerHint(Config{Proto: "scp"}, Ready{Addr: "10.0.0.5:2222"}, nil); !strings.Contains(hh, "sudo nft delete table ip macuahuitl_ssh_2222") {
 		t.Errorf("la pista no trae cómo quitar la regla:\n%s", hh)
 	}
 }

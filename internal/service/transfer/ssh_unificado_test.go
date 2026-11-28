@@ -112,3 +112,60 @@ func TestRedirectHintSSH(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// Un rechazo después de elegir el subprotocolo (escritura apagada, por scp y por sftp) lo dice; scp y sftp no se mezclan
+// en un mismo grupo; el cierre se audita como ssh y legacy_ssh se audita también si se pidió con scp.
+func TestServidorSSHRechazosConSubprotocolo(t *testing.T) {
+	s, d := newTest(t)
+	v := d.CreateVault()
+	pub, local := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(pub, "r1.cfg"), []byte("hostname r1"), 0o600)
+	os.WriteFile(filepath.Join(local, "sube.cfg"), []byte("x"), 0o600)
+	run := startServer(t, s, &v1.StartServerRequest{Protocol: "ssh", Listen: "127.0.0.1:0", FromDir: pub, Allow: []string{"127.0.0.1"}})
+	rd := run.ready
+	id, _ := v.Put(vault.Credential{Label: "srv", Username: rd.User, Password: secret.New([]byte(rd.Password))})
+	for _, sch := range []string{"scp", "sftp"} {
+		for _, fp := range rd.Fingerprints {
+			s.Put(context.Background(), &v1.PutRequest{Url: sch + "://" + rd.Listening + "/sube.cfg", FromDir: local, Name: "sube.cfg", CredentialId: id,
+				AcceptedHostKeyFingerprints: []string{fp}, TimeoutSeconds: 10})
+		}
+	}
+	subs := map[string]bool{}
+	for _, m := range run.transfers(t, 2) {
+		if m["Proto"] != "ssh" || m["Cause"] != "write_disabled" {
+			t.Errorf("transfer_json = %v", m)
+		}
+		sub, _ := m["Subprotocol"].(string)
+		subs[sub] = true
+	}
+	if !subs["scp"] || !subs["sftp"] {
+		t.Errorf("subprotocolos en transfer_json = %v", subs)
+	}
+	r := listSessions(t, s, rd.ServerId)
+	got := map[string]int64{}
+	for _, x := range r.Rejections {
+		if x.Protocol != "ssh" || x.Cause != "write_disabled" {
+			t.Errorf("rechazo = %+v", x)
+		}
+		got[x.Subprotocol] += x.Count
+	}
+	if len(got) != 2 || got["scp"] == 0 || got["sftp"] == 0 {
+		t.Errorf("grupos por subprotocolo = %v", got)
+	}
+	run.stop()
+	<-run.done
+	run.done <- nil
+	leg := startServer(t, s, &v1.StartServerRequest{Protocol: "scp", Listen: "127.0.0.1:0", FromDir: pub, LegacySsh: true})
+	leg.stop()
+	<-leg.done
+	leg.done <- nil
+	a := d.AuditText()
+	for _, w := range []string{"proto=ssh sub=scp read_from", "legacy_ssh=true"} {
+		if !strings.Contains(a, w) {
+			t.Errorf("falta %q en la auditoría", w)
+		}
+	}
+	if strings.Contains(a, "proto=scp") || strings.Contains(a, "proto=sftp") {
+		t.Errorf("la auditoría dice scp o sftp como protocolo:\n%s", a)
+	}
+}

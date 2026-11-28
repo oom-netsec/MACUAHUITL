@@ -79,7 +79,7 @@ func fwName(proto, ip string, port int) string {
 	if a, err := netip.ParseAddr(strings.Trim(ip, "[]")); err == nil && !a.IsUnspecified() && a.Zone() == "" {
 		host = a.Unmap().String()
 	}
-	return fmt.Sprintf("MACUAHUITL %s %s %d", proto, host, port)
+	return fmt.Sprintf("MACUAHUITL %s %s %d", sshName(proto), host, port)
 }
 
 // firewallRule es la regla de entrada del Firewall de Windows (ADR 0012 h) que el usuario corre una vez como

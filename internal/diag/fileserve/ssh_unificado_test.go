@@ -62,7 +62,7 @@ func TestSSHUnSoloSubprotocolo(t *testing.T) {
 func TestSSHUnificadoHint(t *testing.T) {
 	r := Ready{Addr: "10.0.0.5:22", User: "mac", Pass: "pw"}
 	h := ServerHint(Config{Proto: "ssh", Write: true}, r, []string{"a.bin"})
-	for _, w := range []string{"copy scp://mac@10.0.0.5/a.bin", "copy sftp://mac@10.0.0.5/a.bin", "copy running-config scp://", "copy running-config sftp://"} {
+	for _, w := range []string{"copy scp://mac@10.0.0.5/a.bin", "copy sftp://mac@10.0.0.5/a.bin", "copy running-config scp://", "copy running-config sftp://", "cliente SFTP"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("falta %q en:\n%s", w, h)
 		}

@@ -154,7 +154,7 @@ export function ServerPanel({ core }: { core: CoreAPI }) {
   useEffect(() => core.onTransfer((e) => {
     if (e.ready) {
       seen.current.add(e.runId);
-      setServers((l) => [...l, { runId: e.runId, ready: e.ready!, lines: [], done: false, legacy: legacyNext.current && (e.ready!.protocol === "scp" || e.ready!.protocol === "sftp") }]);
+      setServers((l) => [...l, { runId: e.runId, ready: e.ready!, lines: [], done: false, legacy: legacyNext.current && ["ssh", "scp", "sftp"].includes(e.ready!.protocol) }]);
     } else if (e.line) batch.push({ runId: e.runId, line: e.line });
     else if (e.done) {
       batch.flush(); // ninguna línea pendiente se pierde ni queda después del cierre
