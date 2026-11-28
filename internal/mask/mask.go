@@ -941,7 +941,9 @@ func maskLine(line, block, platform string, counts map[string]int) string {
 			// En tipo 0 la clave puede llevar espacios: llega hasta el fin de línea o una palabra clave del comando (salvo
 			// una cadena entre comillas sola, que ya dice dónde termina).
 			v := m[2]
-			if typeZero.MatchString(m[1]) && !onlyQuoted(m[2]) {
+			if ambiguousQuote(v) {
+				v, m[3] = v+m[3], ""
+			} else if typeZero.MatchString(m[1]) && !onlyQuoted(m[2]) {
 				old := m[3]
 				if r.stop != nil {
 					m[3] = m[3][r.stopIndex(m[3]):]
@@ -1017,6 +1019,14 @@ func valueLen(s string) int {
 	return wordLen(s)
 }
 
+var oldQuoted = regexp.MustCompile(`^"[^"]*"\S*`)
+
+// ambiguousQuote: la lectura con «\"» y la de antes no acaban igual: no se sabe dónde acaba el valor, va hasta el fin.
+func ambiguousQuote(v string) bool {
+	o := oldQuoted.FindString(v)
+	return o != "" && len(o) < len(v)
+}
+
 var quotedValue = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|"[^"]*")\S*`)
 
 // onlyQuoted: el valor es una cadena entre comillas sin nada pegado. Una comilla escapada adentro («"ab\"cd"») no cuenta
@@ -1078,7 +1088,9 @@ func maskGeneric(line string, counts map[string]int) string {
 		case rest == "" || rest[0] == ' ' || rest[0] == '\t':
 		default:
 			end = valueLen(rest)
-			if line[vs-2] == '0' && !onlyQuoted(rest[:end]) {
+			if ambiguousQuote(rest[:end]) {
+				end = len(rest)
+			} else if line[vs-2] == '0' && !onlyQuoted(rest[:end]) {
 				more, _ := tail(rest[end:])
 				end += len(more)
 			}

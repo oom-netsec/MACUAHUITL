@@ -34,6 +34,9 @@ func TestComillaEscapadaDentroDeLaCita(t *testing.T) {
 		`enable secret "ab Zq7c\"`, `username u password "my Zq7c\"`, `tacacs-server key 7 "ab Zq7c\"`,
 		`tacacs-server host 1.1.1.1 key 7 "ab Zq7c\" timeout 5`, `snmp-server community "ab Zq7c\" RO`, `enable secret "ab Zq7c\\\"`,
 		`username u password 0 "ab\"cd" Zq7s`, `enable secret 0 "x\"y" Zq7s`, `tacacs-server key 0 "a\"b" Zq7s`, "line vty 0 4\n password 0 \"a\\\"b\" Zq7s",
+		// Si las dos lecturas no acaban igual, no se sabe dónde acaba el valor: se tapa hasta el fin de la línea (no se traga
+		// una palabra de secreto que viene después y deja ver lo que sigue a la comilla).
+		`enable secret "x\" key 0 ab" Zq7w`, `snmp-server community "x\" key 0 ab" Zq7w`, `foo key 7 "x\" password 0 ab" Zq7w`, `enable secret "x\" key 0 ab"Zq0w Zq7w`,
 	} {
 		if p, out := fugaPorApplyYLine(l, "Zq7"); p != "" || out != "" {
 			t.Errorf("%q (%s): %q", l, p, out)
