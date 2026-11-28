@@ -55,3 +55,16 @@ func TestFiltroPrevioNoDejaFueraUnSecreto(t *testing.T) {
 		}
 	}
 }
+
+// \v y \f no separan palabras para la cita ni el diff, y una abreviatura («ena\vsec») no trae palabra de pista: esas líneas
+// pasan el filtro siempre (ninguna tabla trae \v ni \f).
+func TestFiltroPrevioDejaPasarVF(t *testing.T) {
+	for _, l := range []string{"\"ena\vsec Zq7a", "x \"ena\vsec Zq7a\"", " action 1 cli comm \"ena\vsec Zq7a\"", "+ena\vsec Zq7a", "ERROR: \"ena\vsec Zq7a\"", "\"a\fse Zq7a"} {
+		for _, p := range fuzzPlatforms {
+			if o, _ := Apply(p, l+"\n"); strings.Contains(o, "Zq7") {
+				t.Errorf("%q (%s): %q", l, p, o)
+				break
+			}
+		}
+	}
+}
