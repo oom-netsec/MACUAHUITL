@@ -304,8 +304,8 @@ var (
 )
 
 var (
-	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN .*PRIVATE KEY-----`)
-	keyEnd    = regexp.MustCompile(`^\s*-----END .*PRIVATE KEY-----`)
+	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN\s.*PRIVATE\s+KEY-----`) // espacios dobles o tabuladores también
+	keyEnd    = regexp.MustCompile(`^\s*-----END\s.*PRIVATE\s+KEY-----`)
 	certChain = regexp.MustCompile(`^crypto pki certificate chain `)
 	keyBody   = regexp.MustCompile(`^(?:[A-Za-z0-9+/=]*|Proc-Type: .*|DEK-Info: .*)$`)
 )
@@ -489,7 +489,7 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 	}
 	switch s.skip {
 	case "key":
-		if keyEnd.MatchString(line) {
+		if keyEnd.MatchString(line) || hasHigh(line) && keyEnd.MatchString(normSpaces(line)) { // NBSP o ancho cero en la cola
 			s.skip = ""
 			return "", false
 		}
@@ -506,7 +506,7 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 		}
 		s.skip = ""
 	}
-	if keyBegin.MatchString(line) {
+	if keyBegin.MatchString(line) || hasHigh(line) && keyBegin.MatchString(normSpaces(line)) { // NBSP o ancho cero en la cabecera
 		s.counts["private-key"]++
 		s.skip, s.n = "key", 0
 		return "<MASKED:private-key>" + eol, true
