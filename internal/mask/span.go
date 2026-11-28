@@ -437,7 +437,21 @@ func needsTwin(s string) bool {
 		return true
 	}
 	t := strings.TrimRight(strings.TrimLeft(s, " \t"), " \t\r\n")
-	return strings.ContainsAny(t, "\t\v\f\r") || strings.Contains(t, "  ")
+	return (strings.ContainsAny(t, "\t\v\f\r") || strings.Contains(t, "  ")) && secretHint(t)
+}
+
+// secretHints: sin una de estas palabras (en minúsculas) una línea ASCII no tiene regla de secreto que dependa de los
+// espacios; así una fila de tabla (columnas alineadas) no paga una segunda pasada de reglas.
+var secretHints = []string{"secret", "pass", "key", "communit", "token", "psk", "nthash", "auth", "priv", "ascii", "hash", "string", "md5", "sha", "cred"}
+
+func secretHint(s string) bool {
+	l := strings.ToLower(s)
+	for _, h := range secretHints {
+		if strings.Contains(l, h) {
+			return true
+		}
+	}
+	return false
 }
 
 // asciiOnlyTwin: la copia se pide solo por espacios ASCII repetidos (sin bytes altos): vale solo si tapa algo que la cadena
