@@ -414,7 +414,7 @@ func (s *Stream) LineS1(raw string) (string, bool) {
 		s.shadow.line1(raw)
 		return raw, true
 	}
-	if line, eol := splitEOL(raw); hasHigh(line) {
+	if line, eol := splitEOL(raw); needsTwin(line) {
 		// Las reglas de configuración impresa solo ven el espacio ASCII (NBSP entre «api-key» y el valor): se corre la misma
 		// cadena sobre la copia normalizada, con el estado de antes de esta línea, y lo que tape se corta sobre S1 en CutLine.
 		pre := *s
@@ -473,7 +473,9 @@ func (s *Stream) CutLine(raw, s1 string) string {
 	if s.counts == nil {
 		s.counts = map[string]int{}
 	}
-	s.counts["secret"] += n
+	if n > 0 { // sin tapado nuevo no se anota «secret: 0» en los conteos
+		s.counts["secret"] += n
+	}
 	return cutOut + eol
 }
 

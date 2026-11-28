@@ -397,18 +397,24 @@ func normSpaces(s string) string {
 	return b.String()
 }
 
-// normOne es normSpaces con un solo espacio ASCII por cada espacio Unicode (las reglas de la v0.6.5 piden uno): la copia ya
+// normOne es normSpaces con un solo espacio ASCII por cada racha de espacios (Unicode, tabuladores o varios ASCII) tras la
+// sangría: las reglas de la v0.6.5 piden uno. La sangría queda con un espacio por carácter (marca el bloque). La copia ya
 // no tiene el largo del original, así que devuelve también el desplazamiento en s de cada byte de la copia (con uno más al
 // final, el largo de s).
 func normOne(s string) (string, []int) {
 	var b strings.Builder
 	idx := make([]int, 0, len(s)+1)
+	lead, prevSp := true, false
 	for i := 0; i < len(s); {
 		r, w := utf8.DecodeRuneInString(s[i:])
-		if r != utf8.RuneError && (unicode.IsSpace(r) || r == 0x200B || r == 0x200C || r == 0x200D || r == 0x2060 || r == 0xFEFF) {
-			b.WriteByte(' ')
-			idx = append(idx, i)
+		if r != utf8.RuneError && isSpaceLike(r) {
+			if lead || !prevSp {
+				b.WriteByte(' ')
+				idx = append(idx, i)
+			}
+			prevSp = true
 		} else {
+			lead, prevSp = false, false
 			b.WriteString(s[i : i+w])
 			for k := 0; k < w; k++ {
 				idx = append(idx, i+k)
@@ -419,17 +425,49 @@ func normOne(s string) (string, []int) {
 	return b.String(), append(idx, len(s))
 }
 
+// isSpaceLike: un espacio (Unicode o ASCII, tabulador incluido) o uno de ancho cero.
+func isSpaceLike(r rune) bool {
+	return unicode.IsSpace(r) || r == 0x200B || r == 0x200C || r == 0x200D || r == 0x2060 || r == 0xFEFF
+}
+
+// needsTwin: la línea trae algo que las reglas no ven como un espacio ASCII simple tras la sangría (un byte alto, un
+// tabulador o dos espacios seguidos): hace falta la copia normalizada (twinSpans).
+func needsTwin(s string) bool {
+	if hasHigh(s) {
+		return true
+	}
+	t := strings.TrimRight(strings.TrimLeft(s, " \t"), " \t\r\n")
+	return strings.ContainsAny(t, "\t\v\f\r") || strings.Contains(t, "  ")
+}
+
+// asciiOnlyTwin: la copia se pide solo por espacios ASCII repetidos (sin bytes altos): vale solo si tapa algo que la cadena
+// sobre el original no tapa; si no, tapar sobre la copia solo estira y cambia de tipo lo que ya estaba tapado.
+func asciiOnlyTwin(orig, n string, idx []int, chain func(string) string) bool {
+	if hasHigh(orig) {
+		return false
+	}
+	seen := maskedMarker.ReplaceAllString(chain(orig), " ")
+	for _, s := range diffSpans(n, chain(n)) {
+		for _, f := range strings.Fields(orig[idx[s[0]]:idx[s[1]]]) {
+			if strings.Contains(seen, f) || strings.Contains(seen, unescapeQuotes(f)) { // la cadena desescapa «\"» (quoted)
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // quoteEdge: el byte junto a una comilla la vuelve borde de cita (abre o cierra) y no parte del valor.
 func quoteEdge(c byte) bool { return strings.IndexByte(" \t\r\n,;)}]:.", c) >= 0 }
 
 // twinSpans: los tramos de orig que la cadena de reglas taparía si vieran los espacios Unicode como un espacio ASCII: corre
 // chain sobre la copia (normOne) y lleva lo que cambió de vuelta a las coordenadas de orig.
 func twinSpans(orig string, chain func(string) string) [][2]int {
-	if !hasHigh(orig) {
+	if !needsTwin(orig) {
 		return nil
 	}
 	n, idx := normOne(orig)
-	if n == orig {
+	if n == orig || asciiOnlyTwin(orig, n, idx, chain) {
 		return nil
 	}
 	sp := diffSpans(n, chain(n))
