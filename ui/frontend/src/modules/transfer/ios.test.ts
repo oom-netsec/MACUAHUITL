@@ -15,6 +15,7 @@ test("el comando de IOS cambia con el protocolo", () => {
   // El núcleo responde ssh: la orden usa el subprotocolo encendido (scp si están los dos), nunca tftp.
   expect(iosCommands({ ...base, protocol: "ssh", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
   expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "sftp", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "x;y", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
   expect(cmd("sftp")).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080")).toEqual(["copy http://192.0.2.10:8080/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080", true)).toHaveLength(1); // HTTP no recibe (con archivos queda solo la descarga)

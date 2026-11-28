@@ -19,7 +19,7 @@ export function iosCommands(r: Pick<TransferReady, "protocol" | "subprotocol" | 
     switch (r.protocol) {
       case "ftp": return `ftp://${r.user}:${r.password}@${ip}/${path}`;
       case "scp": case "sftp": return `${r.protocol}://${r.user}@${ip}/${path}`;
-      case "ssh": return `${r.subprotocol || "scp"}://${r.user}@${ip}/${path}`;
+      case "ssh": return `${r.subprotocol === "sftp" ? "sftp" : "scp"}://${r.user}@${ip}/${path}`; // lo que llegue del núcleo nunca entra crudo a la orden
       case "http": return `http://${ip}:${port}/${path}`;
       default: return `tftp://${ip}/${path}`;
     }
