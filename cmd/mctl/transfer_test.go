@@ -34,9 +34,11 @@ func TestTransferServeGetPut(t *testing.T) {
 	var out syncBuf
 	done := make(chan error, 1)
 	go func() {
-		done <- run([]string{"--lang", "es", "transfer", "serve", "--proto", "tftp", "--listen", "127.0.0.1:0", "--write", "--allow", "127.0.0.1", "--from", pub, "--dir", recv, "--duration", "6s"}, strings.NewReader(""), &out)
+		done <- run([]string{"--lang", "es", "transfer", "serve", "--proto", "tftp", "--listen", "127.0.0.1:0", "--write", "--allow", "127.0.0.1", "--from", pub, "--dir", recv, "--duration", "10m"}, strings.NewReader(""), &out)
 	}()
+	// El servidor se cierra con transfer stop, no por su plazo: con el runner cargado, 6 s se acababan antes del último put.
 	addr := waitFor(t, &out, regexp.MustCompile(`sirviendo tftp en (127\.0\.0\.1:\d+)`))
+	id := waitFor(t, &out, regexp.MustCompile(`sirviendo tftp en 127\.0\.0\.1:\d+ \(servidor (\S+)\)`))
 	waitFor(t, &out, regexp.MustCompile(`(copy running-config tftp://127\.0\.0\.1/)`)) // las líneas de carpetas y la pista salen después
 	if s := out.String(); !strings.Contains(s, "lee de:   "+pub) || !strings.Contains(s, "recibe en: "+recv) || !strings.Contains(s, "copy running-config tftp://127.0.0.1/") {
 		t.Fatalf("serve:\n%s", s)
@@ -73,6 +75,7 @@ func TestTransferServeGetPut(t *testing.T) {
 	if !strings.Contains(must(t, "", "transfer", "list"), "tftp") {
 		t.Fatal("list")
 	}
+	must(t, "", "transfer", "stop", id)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

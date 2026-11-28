@@ -90,6 +90,10 @@ func (s *svc) receiveDir(ctx context.Context, id string) (string, error) {
 	return dir, nil
 }
 
+// afterStart es un gancho de pruebas: corre en la transferencia justo después de abrir su sesión en vivo (nil en
+// producción). Una prueba lo usa para que la transferencia espere hasta que vio la sesión activa.
+var afterStart func()
+
 // bad es el error de uso de la petición: el código del catálogo (transfer.svc.*) y sus argumentos.
 func bad(ctx context.Context, key string, kv ...any) error {
 	return service.Err(ctx, codes.InvalidArgument, key, i18n.A(kv...))
@@ -167,7 +171,12 @@ func (s *svc) StartServer(r *v1.StartServerRequest, st v1.TransferService_StartS
 
 	k := newSink(st.Send)
 	loc := i18n.Locale(ctx)
-	cfg.OnStart = srv.reg.Start
+	cfg.OnStart = func(l *fileserve.Live) {
+		srv.reg.Start(l)
+		if afterStart != nil {
+			afterStart()
+		}
+	}
 	cfg.OnTransfer = func(t fileserve.Transfer) { k.onTransfer(s.d.Audit, srv, t, loc) }
 	cfg.OnRepeats = func(x fileserve.Repeats) { auditRepeats(s.d.Audit, id, x) }
 	cfg.OnReady = func(rd fileserve.Ready) {
