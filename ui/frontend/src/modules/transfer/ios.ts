@@ -28,3 +28,6 @@ export function iosCommands(r: Pick<TransferReady, "protocol" | "subprotocol" | 
   if (write && r.protocol !== "http") out.push(`copy running-config ${url("r1-config.txt")}`);
   return out;
 }
+
+// Nombre del servidor en pantalla: ssh abre SCP y SFTP; con un solo subprotocolo (abierto desde mctl) lo dice.
+export const protoLabel = (p: string, sub?: string): string => (p === "ssh" ? (sub === "scp" || sub === "sftp" ? `SSH (${sub.toUpperCase()})` : "SSH (SCP/SFTP)") : p.toUpperCase());

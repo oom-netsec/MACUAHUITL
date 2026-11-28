@@ -1576,7 +1576,6 @@ export const es = {
   "transfer.tool": "Herramienta de transferencia",
   "transfer.sub.server": "Servidor",
   "transfer.sub.client": "Cliente",
-  "transfer.proto": "Protocolo",
   "transfer.listen": "IP de escucha",
   "transfer.listen.hint": "La de la interfaz que ve al equipo; la IP queda explícita en la regla del servidor.",
   "transfer.port": "Puerto",
@@ -3103,7 +3102,7 @@ export const es = {
   "patrol.missing.cron": "expresión cron",
   "patrol.interval.invalid": "Escribe un entero de 1 a 10080 minutos (una semana).",
   "patrol.sched.cron": "Con expresión cron",
-  "transfer.mode.httpRo": "HTTP solo envía: para recibir archivos usa TFTP, FTP, SCP o SFTP.",
+  "transfer.mode.httpRo": "HTTP solo envía: para recibir archivos usa TFTP, FTP o SSH (SCP/SFTP).",
   "common.warning": "Aviso: {w}",
   "hostkey.trust": "Confiar y reintentar",
   "hostkey.changed.danger": "¡La llave de host de este equipo CAMBIÓ! Puede ser una reinstalación legítima o un ataque de intermediario. Compara la huella en el equipo antes de confiar; si no coincide, no sigas.",
@@ -3166,6 +3165,16 @@ export const es = {
   "shell.palette.openTerminal": "Abrir terminal",
   "shell.palette.searching": "Buscando equipos…",
   "shell.palette.back": "volver",
+  "transfer.protos": "Protocolos",
+  "transfer.tftpWarn": "TFTP va en claro y sin autenticación: acepta cualquier origen salvo que limites las IP permitidas.",
+  "transfer.port.of": "Puerto {p}",
+  "transfer.opts": "Opciones de {p}",
+  "transfer.passive.min": "Puerto pasivo mínimo",
+  "transfer.passive.max": "Puerto pasivo máximo",
+  "transfer.passive.hint": "Rango de datos de FTP pasivo. Vacío, el núcleo elige el suyo; si lo llenas, pon los dos.",
+  "transfer.err.passive": "El rango pasivo necesita mínimo y máximo (1 a 65535), con el mínimo menor o igual al máximo.",
+  "need.proto": "elegir al menos un protocolo",
+  "transfer.fail": "{p} · {port}: {msg}",
 };
 
 export type Key = keyof typeof es;
