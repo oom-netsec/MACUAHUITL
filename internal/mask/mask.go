@@ -414,7 +414,7 @@ func (s *Stream) LineS1(raw string) (string, bool) {
 		s.shadow.line1(raw)
 		return raw, true
 	}
-	if line, eol := splitEOL(raw); needsTwin(line) {
+	if line, eol := splitEOL(raw); needsTwin(line) && (hasHigh(line) || secretHint(line)) { // una fila de tabla sin pistas no paga la 2.ª pasada
 		// Las reglas de configuración impresa solo ven el espacio ASCII (NBSP entre «api-key» y el valor): se corre la misma
 		// cadena sobre la copia normalizada, con el estado de antes de esta línea, y lo que tape se corta sobre S1 en CutLine.
 		pre := *s
