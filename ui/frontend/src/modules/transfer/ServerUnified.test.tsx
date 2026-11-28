@@ -248,3 +248,16 @@ test("«Ver detalle» enfoca la tarjeta de ese servidor", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Ver detalle de FTP 192.0.2.10:21" }));
   expect(screen.getByRole("group", { name: "FTP 192.0.2.10:21" })).toHaveFocus();
 });
+
+test("la tarjeta de SSH dice «SSH (SCP/SFTP)» y da las órdenes de scp y sftp; con un solo subprotocolo, solo ese", async () => {
+  const core = setup();
+  act(() => core.emitTransfer({ runId: "r1", ready: ready({ protocol: "ssh", listening: "192.0.2.10:22", user: "mac", password: "pw", files: ["c4.bin"], subprotocol: "" }) }));
+  const card = await screen.findByRole("group", { name: "SSH (SCP/SFTP) 192.0.2.10:22" });
+  expect(within(card).getByRole("log", { name: "Comandos de IOS" }).textContent).toBe("copy scp://mac@192.0.2.10/c4.bin flash:\ncopy sftp://mac@192.0.2.10/c4.bin flash:");
+  act(() => core.emitTransfer({ runId: "r2", ready: ready({ serverId: "s2", protocol: "ssh", listening: "192.0.2.10:2222", user: "mac", password: "pw", files: ["c4.bin"], subprotocol: "sftp" }) }));
+  const one = await screen.findByRole("group", { name: "SSH (SFTP) 192.0.2.10:2222" });
+  expect(within(one).getByRole("log", { name: "Comandos de IOS" }).textContent).toBe("copy sftp://mac@192.0.2.10/c4.bin flash:");
+  const rows = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent("SSH (SCP/SFTP)");
+  expect(rows[2]).toHaveTextContent("SSH (SFTP)");
+});

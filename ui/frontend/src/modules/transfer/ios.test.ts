@@ -1,4 +1,4 @@
-import { iosCommands, unsafeName } from "./ios";
+import { iosCommands, protoLabel, unsafeName } from "./ios";
 import { expectedHash, hostKeyFromError, nftLeftoverCmd, parseURL, portFor, serveProblem } from "./validate";
 import { setOSForTests } from "../../lib/platform";
 
@@ -12,13 +12,24 @@ test("el comando de IOS cambia con el protocolo", () => {
   expect(iosCommands({ ...base, files: null, protocol: "tftp", listening: "0.0.0.0:6969" }, true, ph)).toEqual(["copy running-config tftp://IP-X/r1-config.txt"]);
   expect(cmd("ftp")).toEqual(["copy ftp://mac:pw@192.0.2.10/c4.bin flash:"]);
   expect(cmd("scp")).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
-  // El núcleo responde ssh: la orden usa el subprotocolo encendido (scp si están los dos), nunca tftp.
-  expect(iosCommands({ ...base, protocol: "ssh", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
+  // ssh sin subprotocolo (los dos encendidos): las dos formas por archivo, con el mismo usuario y la misma IP; con uno solo, solo ese.
+  const both = ["copy scp://mac@192.0.2.10/c4.bin flash:", "copy sftp://mac@192.0.2.10/c4.bin flash:"];
+  expect(iosCommands({ ...base, protocol: "ssh", listening: "192.0.2.10:22" }, false, ph)).toEqual(both);
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "", listening: "192.0.2.10:22" }, false, ph)).toEqual(both);
   expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "sftp", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
-  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "x;y", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "scp", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
+  // Lo que llegue del núcleo nunca entra crudo a la orden: un subprotocolo raro cae a las dos formas fijas.
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "x;y", listening: "192.0.2.10:22" }, false, ph)).toEqual(both);
+  expect(iosCommands({ ...base, files: ["a.bin", "b.bin"], protocol: "ssh", listening: "192.0.2.10:22" }, false, ph)).toHaveLength(4);
+  expect(iosCommands({ ...base, files: [], protocol: "ssh", listening: "192.0.2.10:22" }, true, ph)).toEqual(["copy running-config scp://mac@192.0.2.10/r1-config.txt", "copy running-config sftp://mac@192.0.2.10/r1-config.txt"]);
   expect(cmd("sftp")).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080")).toEqual(["copy http://192.0.2.10:8080/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080", true)).toHaveLength(1); // HTTP no recibe (con archivos queda solo la descarga)
+});
+
+test("protoLabel: SSH dice SCP/SFTP, o el único subprotocolo encendido", () => {
+  expect([protoLabel("ssh"), protoLabel("ssh", ""), protoLabel("ssh", "scp"), protoLabel("ssh", "sftp"), protoLabel("ssh", "x;y"), protoLabel("tftp"), protoLabel("http")])
+    .toEqual(["SSH (SCP/SFTP)", "SSH (SCP/SFTP)", "SSH (SCP)", "SSH (SFTP)", "SSH (SCP/SFTP)", "TFTP", "HTTP"]);
 });
 
 test("sin archivos o en 0.0.0.0 usa los marcadores, y IPv6 va entre corchetes", () => {

@@ -69,7 +69,7 @@ function Card({ core, s, onStop, onRemove }: { core: CoreAPI; s: Srv; onStop: ()
   }, [core, r.protocol, host, port]);
   const cmds = iosCommands(r, !!r.recvDir, { ip: t("transfer.ios.ip"), file: t("transfer.ios.file") }).join("\n");
   const skipped = (r.files ?? []).filter(unsafeName).length; // sin orden: su nombre trae controles o caracteres invisibles
-  const label = r.protocol.toUpperCase();
+  const label = protoLabel(r.protocol, r.subprotocol);
   return (
     <div role="group" id={`srv-${s.runId}`} tabIndex={-1} aria-label={`${label} ${r.listening}`}>
     <ResultPanel pad title={`${label} · ${r.listening}`} status={{ tone: s.done ? "" : "ok", label: s.done ? t("transfer.closed") : t("transfer.active") }}
