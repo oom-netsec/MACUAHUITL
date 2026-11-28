@@ -3160,4 +3160,6 @@ export const en: Record<Key, string> = {
   "vault.backup.skipAll": "Skip all",
   "shell.palette.results": "{n} results",
   "shell.palette.results.one": "1 result",
+  "shell.action.patrolNew": "New Patrol job",
+  "shell.action.vaultBackup": "Export vault backup",
 };

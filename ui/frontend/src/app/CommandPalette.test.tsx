@@ -1,4 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "./App";
+import { fakeCore } from "../lib/fake";
 import userEvent from "@testing-library/user-event";
 import { CommandPalette } from "./CommandPalette";
 import { I18nProvider } from "../lib/i18n";
@@ -59,4 +61,34 @@ test("Tab no saca el foco, Escape cierra y la región en vivo cuenta los resulta
   expect(screen.getByRole("dialog").querySelector("[aria-live=polite]")).toHaveTextContent(/resultado/);
   await userEvent.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalled();
+});
+
+// Acciones de ir y enfocar: no tocan el equipo ni la bóveda; el núcleo solo ve lo que cargan las vistas al abrirse.
+describe("acciones que solo navegan", () => {
+  const open = async () => {
+    const core = fakeCore();
+    render(<App core={core} />);
+    await userEvent.keyboard("{Control>}k{/Control}");
+    return { core, input: within(await screen.findByRole("dialog")).getByRole("combobox") };
+  };
+  const mutating = /^(vaultExport|vaultBackup|createJob|startJob|rotate|apply|run|push|delete|save)/i;
+
+  test("«Nuevo trabajo de Patrol» abre Patrol y enfoca el campo", async () => {
+    const { input } = await open();
+    await userEvent.type(input, "nuevo trabajo");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(document.activeElement?.id).toBe("patrol-new-job"));
+  });
+
+  test("«Exportar respaldo de la bóveda» enfoca la sección sin exportar ni pedir la contraseña", async () => {
+    const core = fakeCore();
+    const calls: string[] = [];
+    const spy = new Proxy(core, { get: (t, k) => { const v = (t as Record<string | symbol, unknown>)[k]; return typeof v === "function" && typeof k === "string" ? (...a: unknown[]) => { calls.push(k); return (v as (...x: unknown[]) => unknown)(...a); } : v; } });
+    render(<App core={spy} />);
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(within(await screen.findByRole("dialog")).getByRole("combobox"), "exportar respaldo");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(document.activeElement?.id).toBe("vault-backup"));
+    expect(calls.filter((c) => mutating.test(c))).toEqual([]);
+  });
 });

@@ -3,7 +3,7 @@ import { useCredentials } from "../../components/CredentialSelect";
 import type { CoreAPI, Job, JobPhase } from "../../lib/core";
 import { Notice, errorText } from "../../components/Field";
 import { Page } from "../../components/Page";
-import { useBusy, useNav } from "../../app/activity";
+import { useBusy, useInbox, useNav } from "../../app/activity";
 import { useT } from "../../lib/i18n";
 import { errInfo } from "../../lib/coreError";
 import { NewJobForm } from "./NewJobForm";
@@ -92,6 +92,7 @@ export function PatrolView({ core }: { core: CoreAPI }) {
   const [focusTick, setFocusTick] = useState(0);
   const focusNew = () => setFocusTick((n) => n + 1);
   useEffect(() => { if (focusTick) document.getElementById("patrol-new-job")?.focus(); }, [focusTick]);
+  useInbox("patrol-focus", focusNew); // «Nuevo trabajo» desde la paleta: solo enfoca el campo, no crea nada
 
   const job = jobs.find((j) => j.id === selected);
   const phases = job ? [...(job.phases ?? []), ...(livePhases[job.id] ?? []).filter((p) => !(job.phases ?? []).some((q) => samePhase(p, q)))] : [];

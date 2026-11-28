@@ -3159,6 +3159,8 @@ export const es = {
   "vault.backup.skipAll": "Omitir todas",
   "shell.palette.results": "{n} resultados",
   "shell.palette.results.one": "1 resultado",
+  "shell.action.patrolNew": "Nuevo trabajo de Patrol",
+  "shell.action.vaultBackup": "Exportar respaldo de la bóveda",
 };
 
 export type Key = keyof typeof es;

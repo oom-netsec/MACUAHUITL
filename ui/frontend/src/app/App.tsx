@@ -158,9 +158,11 @@ function Shell({ core, chrome, initial, resync }: { core: CoreAPI; chrome?: Reac
     { id: "lang-es", labelKey: "shell.action.langEs", icon: "command", run: () => setLang("es") },
     { id: "lang-en", labelKey: "shell.action.langEn", icon: "command", run: () => setLang("en") },
     { id: "sidebar", labelKey: "shell.action.sidebar", icon: "sidebar", keys: "Ctrl B", run: toggleSidebar },
+    { id: "patrol-new", labelKey: "shell.action.patrolNew", icon: "patrol", run: () => go("patrol", "new", "patrol-focus") },
+    { id: "vault-backup", labelKey: "shell.action.vaultBackup", icon: "lock", run: () => go("vault", "backup", "vault-focus") },
     { id: "lock", labelKey: "shell.action.lockVault", icon: "lock", run: () => { core.vaultLock().then(vaultChanged, () => {}); } },
     { id: "shortcuts", labelKey: "shell.action.shortcuts", icon: "keyboard", keys: "Ctrl /", run: () => setShortcuts(true) },
-  ], [core, setLang, toggleSidebar]);
+  ], [core, go, setLang, toggleSidebar]);
 
   const mod = modules.find((m) => m.id === current)!;
   const assist = shell.assist;
