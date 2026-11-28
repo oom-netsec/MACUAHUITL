@@ -41,7 +41,15 @@ func TestListTransferSessionsActiveThenDone(t *testing.T) {
 	f, _ := os.Create(big)
 	f.Truncate(4 << 20)
 	f.Close()
+	// La descarga se detiene al abrir su sesión hasta que la prueba la vio activa: sin eso, 4 MiB terminaban a veces
+	// (~30 ms) antes de que la consulta llegara y la prueba esperaba en vano. Los Cleanup corren al revés: primero se
+	// suelta la descarga, luego se cierra el servidor y al final se quita el gancho.
+	visto := make(chan struct{})
+	var soltar sync.Once
+	afterStart = func() { <-visto }
+	t.Cleanup(func() { afterStart = nil })
 	run := startServer(t, s, &v1.StartServerRequest{Protocol: "tftp", Listen: "127.0.0.1:0", FromDir: pub})
+	t.Cleanup(func() { soltar.Do(func() { close(visto) }) })
 	id := serverID(t, s)
 	done := make(chan error, 1)
 	go func() {
@@ -59,6 +67,7 @@ func TestListTransferSessionsActiveThenDone(t *testing.T) {
 	if seen == nil {
 		t.Fatal("no se vio la sesión activa")
 	}
+	soltar.Do(func() { close(visto) })
 	if !strings.HasPrefix(seen.Client, "127.0.0.1:") || seen.Name != "big.bin" || seen.Total != 4<<20 || seen.Direction != "out" ||
 		seen.Protocol != "tftp" || seen.ServerId != id || seen.Ended != 0 || seen.Started == 0 {
 		t.Fatalf("activa = %+v", seen)
