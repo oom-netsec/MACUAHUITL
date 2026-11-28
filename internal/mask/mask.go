@@ -304,6 +304,7 @@ var (
 )
 
 var (
+	keySyslog = regexp.MustCompile(`%[A-Z][A-Z0-9_]*-\d-`)                 // un mensaje de syslog («%SYS-5-CONFIG_I:»)
 	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN\s.*PRIVATE\s+KEY-----`) // espacios dobles o tabuladores también
 	keyEnd    = regexp.MustCompile(`^\s*-----END\s.*PRIVATE\s+KEY-----`)
 	certChain = regexp.MustCompile(`^crypto pki certificate chain `)
@@ -499,6 +500,9 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 		// Una línea «> …» no es cuerpo PEM, pero tampoco prueba que la llave terminó (prompt de FTD que se cuela).
 		if t := strings.TrimSpace(line); keyBody.MatchString(t) || strings.HasPrefix(t, ">") {
 			return "", false
+		}
+		if keySyslog.MatchString(line) {
+			break // un syslog asíncrono parte la llave pegada: se procesa como siempre y la llave sigue abierta
 		}
 		s.skip = "" // llave sin END: lo que no es cuerpo PEM sigue su camino, no se descarta el resto
 	case "chain":
