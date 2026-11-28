@@ -488,7 +488,7 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 	}
 	switch s.skip {
 	case "key":
-		if keyEnd.MatchString(line) {
+		if keyEnd.MatchString(line) || hasHigh(line) && keyEnd.MatchString(normSpaces(line)) { // NBSP o ancho cero en la cola
 			s.skip = ""
 			return "", false
 		}
@@ -505,7 +505,7 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 		}
 		s.skip = ""
 	}
-	if keyBegin.MatchString(line) {
+	if keyBegin.MatchString(line) || hasHigh(line) && keyBegin.MatchString(normSpaces(line)) { // NBSP o ancho cero en la cabecera
 		s.counts["private-key"]++
 		s.skip, s.n = "key", 0
 		return "<MASKED:private-key>" + eol, true
