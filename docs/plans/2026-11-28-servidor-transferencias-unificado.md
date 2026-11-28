@@ -107,7 +107,7 @@ Sin (1) no se puede mergear. (2), (3) y (4) solo cambian detalles.
 
 - Reusar el último formulario al reabrir la app.
 - Abrir el mismo protocolo dos veces desde un solo clic.
-- Cambiar `LivePanel` o el registro.
+- Cambiar `LivePanel` (solo se le agrega el subprotocolo de SSH) o el registro.
 - Cambiar el cliente de transferencias.
 
 ## 8. Pruebas (Vitest, con el fake)

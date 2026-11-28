@@ -211,3 +211,16 @@ test("la sección lleva un nombre único por servidor y la hora sale en el idiom
   expect(spy).toHaveBeenCalledWith("es");
   spy.mockRestore();
 });
+
+test("dos rechazos ssh que solo difieren en el subprotocolo son dos filas, sin key duplicada", async () => {
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const [a] = sampleRejections(Date.now());
+  const ssh = { ...a, protocol: "ssh", ip: "192.0.2.60", cause: "not_found" };
+  mountFull(async () => ({ sessions: [], rejections: [{ ...ssh, subprotocol: "sftp" }, { ...ssh, subprotocol: "scp" }, { ...ssh, subprotocol: "" }] }));
+  await tick();
+  expect(screen.getByText(/SSH · SFTP/)).toBeInTheDocument();
+  expect(screen.getByText(/SSH · SCP/)).toBeInTheDocument();
+  expect(screen.getAllByText(/^SSH ·/).filter((e) => !/SFTP|SCP/.test(e.textContent ?? "")).length).toBe(1); // vacío: solo «SSH»
+  expect(err).not.toHaveBeenCalled();
+  err.mockRestore();
+});
