@@ -303,8 +303,8 @@ var (
 )
 
 var (
-	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN .*PRIVATE KEY-----`)
-	keyEnd    = regexp.MustCompile(`^\s*-----END .*PRIVATE KEY-----`)
+	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN\s.*PRIVATE\s+KEY-----`) // espacios dobles o tabuladores también
+	keyEnd    = regexp.MustCompile(`^\s*-----END\s.*PRIVATE\s+KEY-----`)
 	certChain = regexp.MustCompile(`^crypto pki certificate chain `)
 	keyBody   = regexp.MustCompile(`^(?:[A-Za-z0-9+/=]*|Proc-Type: .*|DEK-Info: .*)$`)
 )
