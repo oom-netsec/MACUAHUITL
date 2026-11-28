@@ -27,6 +27,9 @@ export function useInbox(id: string, receive: (data: string) => void) {
   useEffect(() => { if (d) receive(d.data); }, [d]);
 }
 
+// Receptor de «<módulo>-tab» (paleta): solo acepta ids de pestaña que existen.
+export const tabInbox = <T extends string>(tabs: readonly (readonly [T, ...unknown[]])[], set: (t: T) => void) => (d: string) => { if (tabs.some(([id]) => id === d)) set(d as T); };
+
 // Id del módulo que contiene a un componente (p. ej. para recordar qué módulo inició una ejecución asistida).
 export const ModuleIdContext = createContext("");
 

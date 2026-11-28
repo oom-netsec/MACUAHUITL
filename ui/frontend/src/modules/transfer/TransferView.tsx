@@ -2,17 +2,18 @@ import { useState } from "react";
 import type { CoreAPI } from "../../lib/core";
 import { useT } from "../../lib/i18n";
 import { Page, Tabs } from "../../components/Page";
-import type { Key } from "../../lib/i18n/es";
 import { ClientPanel } from "./ClientPanel";
 import { ServerPanel } from "./ServerPanel";
 
 type Sub = "server" | "client";
-const subs: [Sub, Key][] = [["server", "transfer.sub.server"], ["client", "transfer.sub.client"]];
+import { tabs as subs } from "./tabs";
+import { tabInbox, useInbox } from "../../app/activity";
 
 // Transferencias (fase 22a): servidor temporal de TFTP, FTP, SCP, SFTP y HTTP, y cliente de get y put.
 export function TransferView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("server");
+  useInbox("transfer-tab", tabInbox(subs, setSub));
   return (
     <Page title={t("nav.transfer")} description={t("transfer.intro")}
       tabs={<Tabs label={t("transfer.tool")} value={sub} onChange={setSub} tabs={subs.map(([s, k]) => [s, t(k)] as [Sub, string])} />}>

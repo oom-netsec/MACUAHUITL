@@ -16,6 +16,7 @@ import { HostKeyTrust } from "../../components/HostKeyTrust";
 import { outputsErrorText } from "../../lib/outputsError";
 import { jobState } from "../../lib/vocab";
 import type { Key } from "../../lib/i18n/es";
+import { tabInbox, useInbox } from "../../app/activity";
 import "./change.css";
 import { PendingRollbacks } from "../../components/PendingRollbacks";
 import { AssistBanner, AssistExecution } from "../../components/AssistRun";
@@ -25,7 +26,7 @@ import { assistOwner } from "../../app/useShellStatus";
 // Nunca aplica configuración.
 
 type Sub = "prepost" | "upgrade" | "compliance";
-const subs: [Sub, Key][] = [["prepost", "change.sub.prepost"], ["upgrade", "change.sub.upgrade"], ["compliance", "change.sub.compliance"]];
+import { tabs as subs } from "./tabs";
 
 const verdictTone: Record<string, Tone> = { ok: "ok", review: "warn", regression: "bad" };
 const stateTone = (s: string): Tone => (s === "completed" ? "ok" : s === "failed" ? "bad" : s ? "info" : "");
@@ -263,6 +264,7 @@ function ReportButton({ c, t, onClick }: { c: ChangeSummary; t: ReturnType<typeo
 export function ChangeView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("prepost");
+  useInbox("change-tab", tabInbox(subs, setSub));
   // La reversa retomada y las de la lista avisan por separado: si una termina, no apaga el aviso de la otra.
   const [activeLive, setActiveLive] = useState(false);
   const [activeList, setActiveList] = useState(false);

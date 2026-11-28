@@ -7,7 +7,7 @@ import { ConfirmButton, Field, Notice, errorText } from "../../components/Field"
 import { CopyButton } from "../../components/Data";
 import { Icon } from "../../components/Icon";
 import { Badge, EmptyState, Page, ResultPanel, Tabs } from "../../components/Page";
-import { useNav } from "../../app/activity";
+import { tabInbox, useInbox, useNav } from "../../app/activity";
 import { useT } from "../../lib/i18n";
 import type { Key } from "../../lib/i18n/es";
 import { MAX_PINNED, type Collection, type ScriptDraft, type ScriptItem, type ScriptOrigin, type ScriptPlatform, type ScriptTech } from "./api";
@@ -17,6 +17,7 @@ import { PLATFORMS, ScriptForm, TECHS } from "./ScriptForm";
 import { scriptsChanged, useScriptsVersion } from "./signal";
 import { needsCopy, encodeInsert, isPinLimit, scriptText } from "./text";
 import { useImportFlow } from "./useImportFlow";
+import { tabs } from "./tabs";
 import "./scripts.css";
 
 // Bóveda de scripts: biblioteca de solo lectura más los del usuario. Nada se aplica a un equipo desde aquí (ADR 0007):
@@ -28,6 +29,7 @@ export function ScriptsView({ core }: { core: CoreAPI }) {
   const techName = (x: string) => ((TECHS as string[]).includes(x) ? t(`scripts.tech.${x}` as Key) : x);
   const go = useNav();
   const [origin, setOrigin] = useState<ScriptOrigin | "colecciones">("biblioteca");
+  useInbox("scripts-tab", tabInbox(tabs, setOrigin));
   const [text, setText] = useState("");
   const [tech, setTech] = useState<ScriptTech | "">("");
   const [platform, setPlatform] = useState<ScriptPlatform | "">("");
@@ -110,7 +112,7 @@ export function ScriptsView({ core }: { core: CoreAPI }) {
 
   return (
     <Page title={t("nav.scripts")} description={t("scripts.desc")}
-      tabs={<Tabs label={t("scripts.origin")} value={origin} onChange={setOrigin} tabs={[["biblioteca", t("scripts.tab.lib")], ["usuario", t("scripts.tab.mine")], ["colecciones", t("scripts.tab.cols")]]} />}
+      tabs={<Tabs label={t("scripts.origin")} value={origin} onChange={setOrigin} tabs={tabs.map(([s, k]) => [s, t(k)])} />}
       actions={origin === "colecciones" ? undefined : (
         <>
           <button type="button" className="primary" data-back="new" onClick={() => { back.current = "new"; setForm({}); }}><Icon name="plus" />{t("scripts.new")}</button>

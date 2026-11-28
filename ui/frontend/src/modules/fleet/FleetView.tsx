@@ -5,7 +5,7 @@ import type { CapacityResult, CoreAPI, FindResult, HealthResult, InventoryResult
 import { Field, Notice } from "../../components/Field";
 import { EmptyState, Page, ResultPanel, TabPanels, Tabs, Warnings, useResult } from "../../components/Page";
 import { useLang, useT } from "../../lib/i18n";
-import { useInbox } from "../../app/activity";
+import { tabInbox, useInbox } from "../../app/activity";
 import { formatDateTime } from "../../components/Data";
 import { DataTable, type Column } from "../../components/DataTable";
 import { DownloadButton } from "../../components/Files";
@@ -14,8 +14,8 @@ import { Heatmap, type Level } from "./Heatmap";
 import { healthMatrix, summaryMatrix } from "./heat";
 import "./fleet.css";
 
-const subs = ["result", "trace", "path", "health", "summary", "capacity", "inventory"] as const;
-type Sub = (typeof subs)[number];
+import { tabs as subs } from "./tabs";
+type Sub = (typeof subs)[number][0];
 
 // Antigüedad de la evidencia: el dato viejo se nota.
 type T = ReturnType<typeof useT>;
@@ -340,10 +340,11 @@ export function FleetView({ core }: { core: CoreAPI }) {
   const [sub, setSub] = useState<Sub>("result");
   const [q, setQ] = useState("");
   const [traceQ, setTraceQ] = useState({ d: "", n: 0 }); // el rastreo L2 solo se precarga con lo que llega del menú de equipo
+  useInbox("fleet-tab", tabInbox(subs, setSub));
   useInbox("fleet", (d) => { setQ(d); setTraceQ((p) => ({ d, n: p.n + 1 })); setSub("result"); }); // desde el menú de equipo
   return (
     <Page title={t("fleet.title")} description={t("fleet.intro")}
-      tabs={<Tabs label={t("fleet.nav")} value={sub} onChange={setSub} tabs={subs.map((s) => [s, t(`fleet.sub.${s}`)])} />}>
+      tabs={<Tabs label={t("fleet.nav")} value={sub} onChange={setSub} tabs={subs.map(([s, k]) => [s, t(k)])} />}>
       <TabPanels value={sub} render={(s) => {
         if (s === "result") return <Found core={core} q={q} setQ={setQ} />;
         if (s === "trace") return <Trace core={core} seed={traceQ} />;
