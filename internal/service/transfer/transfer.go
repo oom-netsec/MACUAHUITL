@@ -42,11 +42,12 @@ const (
 
 // Puertos estándar por omisión (ADR 0004, enmienda 2026-11-16): un upgrade de IOS no usa puertos propios. Si el
 // kernel no deja abrirlos, el error del bind dice la orden de sysctl.
-var defaultPort = map[string]uint16{"tftp": 69, "ftp": 21, "scp": 22, "sftp": 22, "http": 80}
+var defaultPort = map[string]uint16{"tftp": 69, "ftp": 21, "ssh": 22, "scp": 22, "sftp": 22, "http": 80}
 
 type server struct {
 	id, proto, listening string
-	started              time.Time
+	sub                  string // ssh: scp o sftp si se abrió solo ese; vacío = los dos
+	started, expires     time.Time
 	write                bool
 	recvDir, fromDir     string
 	transfers, rejected  atomic.Int64
@@ -151,7 +152,9 @@ func (s *svc) StartServer(r *v1.StartServerRequest, st v1.TransferService_StartS
 	}
 	sctx, cancel := context.WithTimeout(ctx, dur)
 	defer cancel()
-	srv := &server{id: id, proto: r.Protocol, started: s.d.Now(), write: r.Write, cancel: cancel, reg: s.d.TransferSessions().Open(id)}
+	proto, sub := service.SSHProto(r.Protocol)
+	now := s.d.Now()
+	srv := &server{id: id, proto: proto, sub: sub, started: now, expires: now.Add(dur), write: r.Write, cancel: cancel, reg: s.d.TransferSessions().Open(id)}
 	s.servers[id] = srv
 	s.mu.Unlock()
 	s.wg.Add(1)
@@ -180,11 +183,11 @@ func (s *svc) StartServer(r *v1.StartServerRequest, st v1.TransferService_StartS
 			names = names[:maxNamesShown]
 		}
 		// Ni la contraseña ni la llave privada se auditan: solo qué se abrió, dónde y con qué reglas.
-		s.d.Audit("transfer.serve.open", rd.Addr, fmt.Sprintf("server=%s proto=%s read_from=%q files=%q write=%t receive_into=%q origins=%v all=%t duration=%s legacy_ssh=%t limits=%d/%d",
-			id, r.Protocol, from, r.Files, r.Write, recv, r.Allow, r.AllowAny, dur, cfg.Legacy && (r.Protocol == "scp" || r.Protocol == "sftp"), cfg.MaxFile, cfg.MaxTotal))
+		s.d.Audit("transfer.serve.open", rd.Addr, fmt.Sprintf("server=%s proto=%s%s read_from=%q files=%q write=%t receive_into=%q origins=%v all=%t duration=%s legacy_ssh=%t limits=%d/%d",
+			id, proto, subAudit(sub), from, r.Files, r.Write, recv, r.Allow, r.AllowAny, dur, cfg.Legacy && proto == "ssh", cfg.MaxFile, cfg.MaxTotal))
 		hint, ws := fileserve.ServerHintWarnings(loc, cfg, rd, names)
 		k.events <- &v1.StartServerResponse{Event: &v1.StartServerResponse_Ready{Ready: &v1.ServerReady{
-			ServerId: id, Protocol: r.Protocol, Listening: rd.Addr, Hint: hint,
+			ServerId: id, Protocol: proto, Subprotocol: sub, Expires: srv.expires.UnixMilli(), Listening: rd.Addr, Hint: hint,
 			User: rd.User, Password: rd.Pass, Fingerprints: rd.Fingerprints, RecvDir: recv, FromDir: from, Files: names, Warnings: warnings(ws)}}}
 	}
 	err = fileserve.Serve(sctx, cfg)
@@ -228,7 +231,7 @@ func (s *svc) ListServers(context.Context, *v1.ListServersRequest) (*v1.ListServ
 	defer s.mu.Unlock()
 	out := &v1.ListServersResponse{}
 	for _, x := range s.servers {
-		out.Servers = append(out.Servers, &v1.ServerInfo{ServerId: x.id, Protocol: x.proto, Listening: x.listening, StartedUnix: x.started.Unix(),
+		out.Servers = append(out.Servers, &v1.ServerInfo{ServerId: x.id, Protocol: x.proto, Subprotocol: x.sub, Expires: x.expires.UnixMilli(), Listening: x.listening, StartedUnix: x.started.Unix(),
 			Write: x.write, RecvDir: x.recvDir, FromDir: x.fromDir, Transfers: x.transfers.Load(), Rejected: x.rejected.Load()})
 	}
 	return out, nil
@@ -255,7 +258,7 @@ func (s *svc) RedirectHint(ctx context.Context, r *v1.RedirectHintRequest) (*v1.
 		}
 	}
 	loc := i18n.Locale(ctx)
-	std := map[string]int32{"tftp": 69, "ftp": 21, "scp": 22, "sftp": 22}[r.Protocol]
+	std := map[string]int32{"tftp": 69, "ftp": 21, "ssh": 22, "scp": 22, "sftp": 22}[r.Protocol]
 	if std != 0 && (r.Port == std && runtime.GOOS != "windows" || runtime.GOOS == "windows" && !fileserve.NeedsRule(r.Ip)) {
 		return &v1.RedirectHintResponse{StandardPort: std}, nil // ya escucha en el estándar: sin regla ni limpieza
 	}
@@ -299,6 +302,7 @@ func auditRepeats(audit func(a, t, d string), id string, x fileserve.Repeats) {
 // onTransfer reenvía la transferencia al cliente con su motivo en el idioma loc; la auditoría lo lleva en inglés.
 func (k *sink) onTransfer(audit func(a, t, d string), srv *server, t fileserve.Transfer, loc string) {
 	shown := t
+	shown.Proto, shown.Subprotocol = service.SSHProto(t.Proto)
 	shown.Error = fileserve.ReasonIn(loc, t)
 	shown.DirCode = service.DirEN(t.Dir)
 	b, _ := json.Marshal(shown)
@@ -328,6 +332,7 @@ func (k *sink) onTransfer(audit func(a, t, d string), srv *server, t fileserve.T
 // finished cuenta, audita y reenvía una transferencia no rechazada; id y total son los de su sesión ("" si no tuvo).
 func (k *sink) finished(audit func(a, t, d string), srv *server, t fileserve.Transfer, loc, id string, total int64) {
 	shown := t
+	shown.Proto, shown.Subprotocol = service.SSHProto(t.Proto)
 	shown.Error = fileserve.ReasonIn(loc, t)
 	shown.DirCode = service.DirEN(t.Dir)
 	b, _ := json.Marshal(shown)
@@ -338,8 +343,8 @@ func (k *sink) finished(audit func(a, t, d string), srv *server, t fileserve.Tra
 	if id != "" {
 		session = fmt.Sprintf(" session=%s total=%d", id, total)
 	}
-	audit("transfer.serve.transfer", t.Client, fmt.Sprintf("server=%s proto=%s direction=%s file=%q path=%q bytes=%d sha256=%s duration=%s result=%s error=%q%s",
-		srv.id, t.Proto, service.DirEN(t.Dir), t.File, t.Path, t.Bytes, t.SHA256, t.Duration.Round(time.Millisecond), t.Result, fileserve.ReasonIn(i18n.En, t), session))
+	audit("transfer.serve.transfer", t.Client, fmt.Sprintf("server=%s proto=%s%s direction=%s file=%q path=%q bytes=%d sha256=%s duration=%s result=%s error=%q%s",
+		srv.id, shown.Proto, subAudit(shown.Subprotocol), service.DirEN(t.Dir), t.File, t.Path, t.Bytes, t.SHA256, t.Duration.Round(time.Millisecond), t.Result, fileserve.ReasonIn(i18n.En, t), session))
 	k.events <- ev
 }
 
@@ -376,4 +381,12 @@ func warnings(ws []fileserve.DirWarning) []*v1.ServerWarning {
 		out = append(out, &v1.ServerWarning{Code: w.Code, Message: w.Text, Cmd: w.Cmd})
 	}
 	return out
+}
+
+// subAudit: « sub=scp» o « sub=sftp» en la auditoría de un servidor ssh; vacío en los demás.
+func subAudit(sub string) string {
+	if sub == "" {
+		return ""
+	}
+	return " sub=" + sub
 }

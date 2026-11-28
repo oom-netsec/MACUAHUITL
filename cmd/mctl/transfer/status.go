@@ -47,7 +47,7 @@ func sessionLine(s *v1.TransferSession) string {
 	if s.Total > 0 {
 		prog += fmt.Sprintf(" (%d%%)", s.Bytes*100/s.Total)
 	}
-	f := []string{clean(s.State), clean(s.ServerId), clean(s.Protocol), clean(s.Client), clean(s.Direction), clean(s.Name), prog, fmt.Sprintf("%.0f B/s", s.BytesPerSec)}
+	f := []string{clean(s.State), clean(s.ServerId), clean(protoLabel(s.Protocol, s.Subprotocol)), clean(s.Client), clean(s.Direction), clean(s.Name), prog, fmt.Sprintf("%.0f B/s", s.BytesPerSec)}
 	if s.Error != "" {
 		f = append(f, clean(s.Error))
 	}
@@ -69,7 +69,7 @@ func renderStatus(w io.Writer, r *v1.ListTransferSessionsResponse, now time.Time
 	fmt.Fprintln(w, cli.T("mctl.transfer.rejections_header"))
 	for _, j := range r.Rejections {
 		ago := max(now.UnixMilli()-j.Last, 0) / 1000
-		fmt.Fprintf(w, "%s  %s  %s  ×%d  %s  %s\n", clean(j.Ip), clean(j.Protocol), clean(j.Cause), j.Count, cli.T("mctl.transfer.ago", "n", ago), clean(j.Name))
+		fmt.Fprintf(w, "%s  %s  %s  ×%d  %s  %s\n", clean(j.Ip), clean(protoLabel(j.Protocol, j.Subprotocol)), clean(j.Cause), j.Count, cli.T("mctl.transfer.ago", "n", ago), clean(j.Name))
 	}
 }
 
@@ -164,4 +164,12 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// protoLabel: «ssh/sftp» si el núcleo dice el subprotocolo; si no, el protocolo tal cual.
+func protoLabel(proto, sub string) string {
+	if sub == "" {
+		return proto
+	}
+	return proto + "/" + sub
 }

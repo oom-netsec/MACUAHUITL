@@ -88,7 +88,7 @@ func init() {
 		"fileserve.err.hardlinks":           e("fileserve: {path} tiene enlaces duros (más de un nombre): publica una copia", "fileserve: {path} has hard links (more than one name): publish a copy", "path"),
 		"fileserve.err.bad_name":            e("fileserve: el nombre {name:q} no se puede servir (caracteres prohibidos, punto o espacio final, o nombre reservado de Windows como AUX, NUL o COM1): renombra el archivo", "fileserve: the name {name:q} cannot be served (forbidden characters, trailing dot or space, or a reserved Windows name such as AUX, NUL or COM1): rename the file", "name"),
 		"fileserve.err.dup_name":            e("fileserve: dos archivos se llaman {name:q}", "fileserve: two files are named {name:q}", "name"),
-		"fileserve.err.bad_proto":           e("fileserve: protocolo {proto:q} no soportado (tftp, ftp, scp, sftp o http)", "fileserve: protocol {proto:q} not supported (tftp, ftp, scp, sftp or http)", "proto"),
+		"fileserve.err.bad_proto":           e("fileserve: protocolo {proto:q} no soportado (tftp, ftp, ssh, scp, sftp o http)", "fileserve: protocol {proto:q} not supported (tftp, ftp, ssh, scp, sftp or http)", "proto"),
 		"fileserve.err.http_ro":             e("fileserve: HTTP es de solo lectura", "fileserve: HTTP is read-only"),
 		"fileserve.err.passive_range":       e("fileserve: el rango de puertos pasivos {lo}-{hi} es inválido: MIN debe ser 1 o más y MIN ≤ MAX", "fileserve: the passive port range {lo}-{hi} is invalid: MIN must be 1 or more and MIN ≤ MAX", "lo", "hi"),
 		"fileserve.err.tftp_allow":          e("fileserve: recibir por TFTP exige --allow con la IP del equipo (sin lista cualquiera escribiría); en UDP la lista de IP no autentica: la IP de origen se puede falsificar; úsala como filtro, no como seguridad, y solo en una red de confianza", "fileserve: receiving over TFTP requires --allow with the device's IP (without a list anyone could write); over UDP the IP list does not authenticate: the source IP can be spoofed; use it as a filter, not as security, and only on a trusted network"),
@@ -134,7 +134,7 @@ func init() {
 
 		// servicio de transferencias
 		"transfer.svc.recv_dir":      e("carpeta de recepción: {error}", "receive folder: {error}", "error"),
-		"transfer.svc.bad_proto":     e("protocolo {proto:q} no soportado (tftp, ftp, scp, sftp o http)", "protocol {proto:q} not supported (tftp, ftp, scp, sftp or http)", "proto"),
+		"transfer.svc.bad_proto":     e("protocolo {proto:q} no soportado (tftp, ftp, ssh, scp, sftp o http)", "protocol {proto:q} not supported (tftp, ftp, ssh, scp, sftp or http)", "proto"),
 		"transfer.svc.bad_origin":    e("IP de origen inválida {ip:q}", "invalid source IP {ip:q}", "ip"),
 		"transfer.svc.passive":       e("rango de puertos pasivos inválido", "invalid passive port range"),
 		"transfer.svc.closing":       e("el núcleo se está cerrando", "the core is shutting down"),

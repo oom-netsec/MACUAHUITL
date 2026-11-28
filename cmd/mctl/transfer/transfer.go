@@ -104,7 +104,7 @@ func serve(c *cli.Env, args []string) error {
 	var dur time.Duration
 	var maxFile, maxTotal int64
 	fs, err := cli.Flags("transfer serve", args, func(fs *flag.FlagSet) {
-		fs.StringVar(&proto, "proto", "", "tftp, ftp, scp, sftp o http")
+		fs.StringVar(&proto, "proto", "", "tftp, ftp, ssh (scp y sftp), scp, sftp o http")
 		fs.StringVar(&listen, "listen", "", "IP[:PUERTO] de escucha (puerto estándar del protocolo por omisión)")
 		fs.BoolVar(&write, "write", false, "acepta subidas (no en http)")
 		fs.Var(&allow, "allow", "IP de origen permitida (repetible; obligatoria al recibir por TFTP, donde en UDP la IP de origen se falsifica y la lista solo filtra)")
@@ -113,7 +113,7 @@ func serve(c *cli.Env, args []string) error {
 		fs.StringVar(&files, "files", "", "archivos sueltos a publicar, separados por coma (con --from, nombres relativos dentro de esa carpeta)")
 		fs.DurationVar(&dur, "duration", 30*time.Minute, "duración (máximo 24h)")
 		fs.BoolVar(&any, "any", false, "escuchar en todas las interfaces (con --write exige --allow)")
-		fs.BoolVar(&legacy, "legacy-ssh", false, "scp/sftp: ofrece también los algoritmos antiguos de IOS 15.x (aes128-cbc, 3des-cbc, group14-sha1, hmac-sha1, ssh-rsa); apagado por omisión")
+		fs.BoolVar(&legacy, "legacy-ssh", false, "ssh, scp y sftp: ofrece también los algoritmos antiguos de IOS 15.x (aes128-cbc, 3des-cbc, group14-sha1, hmac-sha1, ssh-rsa); apagado por omisión")
 		fs.StringVar(&pasv, "pasv-ports", "", "ftp: rango de puertos de datos MIN-MAX")
 		fs.Int64Var(&maxFile, "max-file", 0, "tope por archivo recibido en bytes (0 = 512 MiB)")
 		fs.Int64Var(&maxTotal, "max-total", 0, "tope de todo lo recibido en bytes (0 = 2 GiB)")
@@ -122,7 +122,7 @@ func serve(c *cli.Env, args []string) error {
 		return err
 	}
 	if proto == "" || listen == "" || fs.NArg() != 0 {
-		return errors.New("uso: mctl transfer serve --proto tftp|ftp|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m]")
+		return errors.New("uso: mctl transfer serve --proto tftp|ftp|ssh|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m]")
 	}
 	for _, a := range allow {
 		if _, err := netip.ParseAddr(a); err != nil {
@@ -174,7 +174,7 @@ func serve(c *cli.Env, args []string) error {
 			continue
 		}
 		if rd := r.GetReady(); rd != nil {
-			fmt.Fprintln(out, cli.T("mctl.transfer.serving", "proto", rd.Protocol, "addr", rd.Listening, "id", rd.ServerId))
+			fmt.Fprintln(out, cli.T("mctl.transfer.serving", "proto", protoLabel(rd.Protocol, rd.Subprotocol), "addr", rd.Listening, "id", rd.ServerId))
 			if rd.FromDir != "" {
 				fmt.Fprintln(out, cli.T("mctl.transfer.reads_from", "dir", clean(rd.FromDir)))
 			}
@@ -385,7 +385,7 @@ func list(c *cli.Env, args []string) error {
 		fmt.Fprintln(c.Out, cli.T("mctl.transfer.none_open"))
 	}
 	for _, s := range r.Servers {
-		fmt.Fprintln(c.Out, cli.T("mctl.transfer.server_line", "id", s.ServerId, "proto", s.Protocol, "addr", s.Listening, "write", s.Write, "transfers", s.Transfers, "rejected", s.Rejected))
+		fmt.Fprintln(c.Out, cli.T("mctl.transfer.server_line", "id", s.ServerId, "proto", protoLabel(s.Protocol, s.Subprotocol), "addr", s.Listening, "write", s.Write, "transfers", s.Transfers, "rejected", s.Rejected))
 	}
 	return nil
 }
@@ -428,22 +428,22 @@ func helpFor(goos string) string {
 
 func usageHint(goos string) string {
 	if goos == "windows" {
-		return "uso: mctl transfer hint tftp|ftp|scp|sftp PUERTO [IP-DE-ESCUCHA]"
+		return "uso: mctl transfer hint tftp|ftp|ssh|scp|sftp PUERTO [IP-DE-ESCUCHA]"
 	}
-	return "uso: mctl transfer hint tftp|ftp|scp|sftp PUERTO-ALTO [IP-DE-ESCUCHA]"
+	return "uso: mctl transfer hint tftp|ftp|ssh|scp|sftp PUERTO-ALTO [IP-DE-ESCUCHA]"
 }
 
 var help = helpFor(runtime.GOOS)
 
-const helpText = `  transfer serve --proto tftp|ftp|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
-        (servidor temporal, puertos estándar: tftp 69, ftp 21, scp/sftp 22, http 80 (si el kernel no deja abrirlos, el error trae la orden de sysctl); --dir recibe, --from publica; ftp/scp/sftp muestran usuario y contraseña de la sesión (FTP las manda en claro); recibir por tftp exige --allow; --legacy-ssh activa los algoritmos de IOS 15.x; Ctrl-C lo detiene)
+const helpText = `  transfer serve --proto tftp|ftp|ssh|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
+        (servidor temporal, puertos estándar: tftp 69, ftp 21, ssh, scp y sftp 22, http 80 (si el kernel no deja abrirlos, el error trae la orden de sysctl); --dir recibe, --from publica; ftp/scp/sftp muestran usuario y contraseña de la sesión (FTP las manda en claro); recibir por tftp exige --allow; --legacy-ssh activa los algoritmos de IOS 15.x; Ctrl-C lo detiene)
   transfer get URL [LOCAL] [--dir CARPETA] [--cred ID] [--sha256 H] [--md5 H] [--sha512 H] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://, http://, https://; archivo nuevo en la carpeta, con MD5 y SHA-256)
   transfer put URL LOCAL [--from CARPETA] [--cred ID] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://; sale de la carpeta elegida)
   transfer ls URL [--cred ID] [--path CARPETA] [--max N] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...] [--json]
         (lista una carpeta remota: ftp (MLSD o LIST), sftp, scp (si el servidor tiene SFTP) y http(s) (índice HTML); tftp no lista)
-  transfer stop ID | transfer list | transfer hint tftp|ftp|scp|sftp PUERTO [IP]
+  transfer stop ID | transfer list | transfer hint tftp|ftp|ssh|scp|sftp PUERTO [IP]
         (cierra un servidor, los lista, o explica la redirección nftables a los puertos 69, 21 y 22)
   transfer status [ID] [--json]
         (una lectura de las sesiones en curso y recientes de los servidores y de los rechazos agrupados; serve imprime el avance cada 5 s)`

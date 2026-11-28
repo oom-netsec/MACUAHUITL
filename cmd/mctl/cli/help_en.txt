@@ -137,15 +137,15 @@
         (pasted or file debug: groups repeated lines, hides the noise and flags anomalies; no connection to any device)
   logs leaks JOB|FOLDER [--device EQ] [--rounds N] [--min-growth-kib K] [--json]
         (processes whose show processes memory sorted memory grows without dropping between Patrol rounds; read-only)
-  transfer serve --proto tftp|ftp|scp|sftp|http --listen IP[:PORT] [--write] [--allow IP]... [--dir FOLDER] [--from FOLDER] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
-        (temporary server, standard ports: tftp 69, ftp 21, scp/sftp 22, http 80 (if the kernel does not let it open them, the error includes the sysctl command); --dir receives, --from publishes; ftp/scp/sftp show the session user and password (FTP sends them in clear); receiving over tftp requires --allow; --legacy-ssh enables the IOS 15.x algorithms; Ctrl-C stops it)
+  transfer serve --proto tftp|ftp|ssh|scp|sftp|http --listen IP[:PORT] [--write] [--allow IP]... [--dir FOLDER] [--from FOLDER] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
+        (temporary server, standard ports: tftp 69, ftp 21, ssh, scp and sftp 22, http 80 (if the kernel does not let it open them, the error includes the sysctl command); --dir receives, --from publishes; ftp/scp/sftp show the session user and password (FTP sends them in clear); receiving over tftp requires --allow; --legacy-ssh enables the IOS 15.x algorithms; Ctrl-C stops it)
   transfer get URL [LOCAL] [--dir FOLDER] [--cred ID] [--sha256 H] [--md5 H] [--sha512 H] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://, http://, https://; new file in the folder, with MD5 and SHA-256)
   transfer put URL LOCAL [--from FOLDER] [--cred ID] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://; comes from the chosen folder)
   transfer ls URL [--cred ID] [--path FOLDER] [--max N] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...] [--json]
         (lists a remote folder: ftp (MLSD or LIST), sftp, scp (if the server has SFTP) and http(s) (HTML index); tftp does not list)
-  transfer stop ID | transfer list | transfer hint tftp|ftp|scp|sftp PORT [IP]
+  transfer stop ID | transfer list | transfer hint tftp|ftp|ssh|scp|sftp PORT [IP]
         (closes a server, lists them, or explains the nftables redirect to ports 69, 21 and 22)
   transfer status [ID] [--json]
         (one read of the sessions in progress and recent ones of the servers, and of the grouped rejections; serve prints progress every 5 s)

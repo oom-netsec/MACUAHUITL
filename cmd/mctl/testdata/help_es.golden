@@ -138,15 +138,15 @@ uso: mctl <comando>
         (debug pegado o en archivo: agrupa líneas repetidas, oculta el ruido y marca anomalías; sin conexión a ningún equipo)
   logs leaks TRABAJO|CARPETA [--device EQ] [--rounds N] [--min-growth-kib K] [--json]
         (procesos cuya memoria de show processes memory sorted crece sin bajar entre rondas de Patrol; solo lee)
-  transfer serve --proto tftp|ftp|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
-        (servidor temporal, puertos estándar: tftp 69, ftp 21, scp/sftp 22, http 80 (si el kernel no deja abrirlos, el error trae la orden de sysctl); --dir recibe, --from publica; ftp/scp/sftp muestran usuario y contraseña de la sesión (FTP las manda en claro); recibir por tftp exige --allow; --legacy-ssh activa los algoritmos de IOS 15.x; Ctrl-C lo detiene)
+  transfer serve --proto tftp|ftp|ssh|scp|sftp|http --listen IP[:PUERTO] [--write] [--allow IP]... [--dir CARPETA] [--from CARPETA] [--files A,B] [--duration 30m] [--legacy-ssh] [--pasv-ports MIN-MAX]
+        (servidor temporal, puertos estándar: tftp 69, ftp 21, ssh, scp y sftp 22, http 80 (si el kernel no deja abrirlos, el error trae la orden de sysctl); --dir recibe, --from publica; ftp/scp/sftp muestran usuario y contraseña de la sesión (FTP las manda en claro); recibir por tftp exige --allow; --legacy-ssh activa los algoritmos de IOS 15.x; Ctrl-C lo detiene)
   transfer get URL [LOCAL] [--dir CARPETA] [--cred ID] [--sha256 H] [--md5 H] [--sha512 H] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://, http://, https://; archivo nuevo en la carpeta, con MD5 y SHA-256)
   transfer put URL LOCAL [--from CARPETA] [--cred ID] [--legacy-ssh] [--accept-host-key SHA256:...]
         (tftp://, ftp://, scp://, sftp://; sale de la carpeta elegida)
   transfer ls URL [--cred ID] [--path CARPETA] [--max N] [--insecure] [--legacy-ssh] [--accept-host-key SHA256:...] [--json]
         (lista una carpeta remota: ftp (MLSD o LIST), sftp, scp (si el servidor tiene SFTP) y http(s) (índice HTML); tftp no lista)
-  transfer stop ID | transfer list | transfer hint tftp|ftp|scp|sftp PUERTO [IP]
+  transfer stop ID | transfer list | transfer hint tftp|ftp|ssh|scp|sftp PUERTO [IP]
         (cierra un servidor, los lista, o explica la redirección nftables a los puertos 69, 21 y 22)
   transfer status [ID] [--json]
         (una lectura de las sesiones en curso y recientes de los servidores y de los rechazos agrupados; serve imprime el avance cada 5 s)

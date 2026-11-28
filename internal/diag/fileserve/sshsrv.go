@@ -196,18 +196,18 @@ func (s *sshConn) reject(client, cause string, x i18n.Text) {
 	s.c.OnTransfer(Transfer{Proto: s.c.Proto, Client: client, Result: "error", Error: x.In(i18n.Es), ReasonT: x, Rejected: true, Cause: cause})
 }
 
-// session atiende las peticiones de un canal: solo `subsystem sftp` (proto sftp) o
-// `exec scp …` (proto scp). Todo lo demás recibe respuesta negativa.
+// session atiende las peticiones de un canal: solo `subsystem sftp` (proto sftp o ssh) o
+// `exec scp …` (proto scp o ssh). Todo lo demás recibe respuesta negativa.
 func (s *sshConn) session(ch ssh.Channel, reqs <-chan *ssh.Request, client string) {
 	defer ch.Close()
 	for r := range reqs {
 		switch {
-		case r.Type == "subsystem" && s.c.Proto == "sftp" && payloadString(r.Payload) == "sftp":
+		case r.Type == "subsystem" && s.c.Proto != "scp" && payloadString(r.Payload) == "sftp":
 			r.Reply(true, nil)
 			go discard(reqs)
 			s.runSFTP(ch, client)
 			return
-		case r.Type == "exec" && s.c.Proto == "scp":
+		case r.Type == "exec" && s.c.Proto != "sftp":
 			mode, path, err := parseSCP(payloadString(r.Payload))
 			if err != nil {
 				s.reject(client, CauseOther, why("exec_rejected", "reason", err.Error(), "reason_en", i18n.English(err)))

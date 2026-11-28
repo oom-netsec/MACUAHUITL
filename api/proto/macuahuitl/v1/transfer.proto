@@ -43,8 +43,8 @@ service TransferService {
 }
 
 message StartServerRequest {
-  string protocol = 1;                // tftp, ftp, scp, sftp o http
-  string listen = 2;                  // IP o IP:PUERTO; sin puerto: tftp 69, ftp 21, scp y sftp 22, http 80
+  string protocol = 1;                // tftp, ftp, ssh (scp y sftp en un servidor), scp, sftp o http
+  string listen = 2;                  // IP o IP:PUERTO; sin puerto: tftp 69, ftp 21, ssh, scp y sftp 22, http 80
   bool allow_any = 3;                 // escuchar en 0.0.0.0 / :: (con escritura exige allow)
   repeated string files = 4;          // archivos sueltos para leer (rutas absolutas, por nombre base)
   string from_dir = 5;                // carpeta publicada para leer (archivos regulares de primer nivel)
@@ -54,23 +54,25 @@ message StartServerRequest {
   int64 max_file_bytes = 9;           // tope por archivo recibido; 0 = 512 MiB
   int64 max_total_bytes = 10;         // tope de todo lo recibido; 0 = 2 GiB
   int32 duration_seconds = 11;        // 0 = 30 min; máximo 24 h
-  bool legacy_ssh = 12;               // scp y sftp: ofrece también aes128-cbc, 3des-cbc, diffie-hellman-group14-sha1, hmac-sha1 y ssh-rsa (IOS 15.x); apagado por omisión
+  bool legacy_ssh = 12;               // ssh, scp y sftp: ofrece también aes128-cbc, 3des-cbc, diffie-hellman-group14-sha1, hmac-sha1 y ssh-rsa (IOS 15.x); apagado por omisión
   uint32 passive_port_min = 13;       // ftp: rango de puertos de datos; 0 = puerto+1 a puerto+32
   uint32 passive_port_max = 14;
 }
 
 message ServerReady {
   string server_id = 1;
-  string protocol = 2;
+  string protocol = 2;                // ssh también si se pidió scp o sftp (ver subprotocol)
   string listening = 3;               // dirección real
   string hint = 4;                    // qué teclear en el equipo, con la redirección de puertos
-  string user = 5;                    // ftp, scp, sftp: generados para esta sesión
+  string user = 5;                    // ftp y ssh: generados para esta sesión (una credencial para scp y sftp)
   string password = 6;
-  repeated string fingerprints = 7;   // scp, sftp: huellas SHA256 de las llaves de host efímeras
+  repeated string fingerprints = 7;   // ssh: huellas SHA256 de las llaves de host efímeras
   string recv_dir = 8;                // vacío si no recibe
   string from_dir = 9;
   repeated string files = 10;         // nombres que se pueden leer ahora
   repeated ServerWarning warnings = 11; // avisos de las carpetas (publicada y de recepción); también van en hint
+  int64 expires = 12;                 // unix ms: arranque + duración efectiva (tope de 24 h; 0 pedido = 30 min)
+  string subprotocol = 13;            // ssh: scp o sftp si se abrió solo ese; vacío = los dos (o no es ssh)
 }
 
 // ServerWarning es un aviso de carpeta del servidor: la UI muestra message como texto y cmd en una consola copiable.
@@ -112,6 +114,8 @@ message ServerInfo {
   string from_dir = 7;
   int64 transfers = 8;
   int64 rejected = 9;
+  int64 expires = 10;                 // unix ms, como ServerReady.expires
+  string subprotocol = 11;            // como ServerReady.subprotocol
 }
 
 message ListServersResponse {
@@ -167,7 +171,7 @@ message PutResponse {
 }
 
 message RedirectHintRequest {
-  string protocol = 1;                // tftp, ftp, scp o sftp
+  string protocol = 1;                // tftp, ftp, ssh, scp o sftp
   int32 port = 2;                     // el puerto en que escucha el servidor
   string ip = 3;                      // IP de escucha: la regla solo redirige lo dirigido a ella
 }
@@ -276,7 +280,7 @@ message ListTransferSessionsResponse {
 message TransferRejection {
   string server_id = 1;
   string ip = 2;            // sin puerto: un equipo que reintenta cae en el mismo grupo
-  string protocol = 3;      // tftp, ftp, scp, sftp o http
+  string protocol = 3;      // tftp, ftp, ssh o http (scp y sftp responden ssh)
   string cause = 4;         // not_found (archivo no publicado o inexistente), origin_denied (IP fuera de --allow),
                             // write_disabled, read_disabled, method (HTTP), busy (cupo lleno), other
   string name = 5;          // último nombre pedido, saneado para mostrar (control y formato → «?») y cortado a 128
@@ -286,6 +290,7 @@ message TransferRejection {
   int64 last = 8;           // unix ms
   string reason = 9;        // motivo del último rechazo en el idioma de la petición
   string reason_code = 10;  // clave estable del catálogo; vacío si el motivo no tiene clave
+  string subprotocol = 11;  // ssh: scp o sftp; vacío si no es ssh o el rechazo llegó antes de elegirlo
 }
 
 // Una transferencia de un servidor de StartServer. Se guardan todas las activas y las últimas 100 terminadas por
@@ -296,7 +301,7 @@ message TransferSession {
   string client = 3;                  // IP:puerto del equipo
   string name = 4;                    // nombre ya validado (publicado o SafeName) y saneado para mostrar (control y formato → «?»)
   string direction = 5;               // "in": el equipo sube (escritura); "out": el equipo descarga (lectura)
-  string protocol = 6;                // tftp, ftp, scp, sftp o http
+  string protocol = 6;                // tftp, ftp, ssh o http (scp y sftp responden ssh)
   int64 bytes = 7;                    // confirmados hasta ahora (TFTP: con ACK; subidas: hasta donde se escribió)
   int64 total = 8;                    // 0 si se desconoce; descarga: tamaño publicado (HTTP: Content-Length); subida: tsize o la orden C de scp
   double bytes_per_sec = 9;           // activa: del último segundo o más; terminada: promedio de toda la sesión
@@ -305,4 +310,5 @@ message TransferSession {
   string state = 12;                  // active, done o failed
   string error = 13;                  // motivo en el idioma de la petición; vacío si no falló
   string error_code = 14;             // clave estable del catálogo (p. ej. fileserve.reason.no_reply); vacío si el motivo no tiene clave
+  string subprotocol = 15;            // ssh: scp o sftp; vacío si no es ssh
 }

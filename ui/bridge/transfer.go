@@ -75,7 +75,7 @@ func (b *Bridge) TransferServe(d TransferServeDTO) (string, error) {
 				for _, w := range rd.Warnings {
 					warns = append(warns, ServerWarningDTO{Code: w.Code, Message: w.Message, Cmd: w.Cmd})
 				}
-				b.emit("transfer:ready", map[string]any{"runId": id, "serverId": rd.ServerId, "protocol": rd.Protocol, "listening": rd.Listening,
+				b.emit("transfer:ready", map[string]any{"runId": id, "serverId": rd.ServerId, "protocol": rd.Protocol, "subprotocol": rd.Subprotocol, "expires": rd.Expires, "listening": rd.Listening,
 					"hint": rd.Hint, "user": rd.User, "password": rd.Password, "fingerprints": rd.Fingerprints, "recvDir": rd.RecvDir, "fromDir": rd.FromDir, "files": rd.Files,
 					"warnings": warns})
 				continue
@@ -94,15 +94,17 @@ func (b *Bridge) TransferStop(serverID string) (bool, error) {
 }
 
 type TransferServerDTO struct {
-	ServerID  string `json:"serverId"`
-	Protocol  string `json:"protocol"`
-	Listening string `json:"listening"`
-	Started   int64  `json:"started"`
-	Write     bool   `json:"write"`
-	RecvDir   string `json:"recvDir"`
-	FromDir   string `json:"fromDir"`
-	Transfers int64  `json:"transfers"`
-	Rejected  int64  `json:"rejected"`
+	ServerID    string `json:"serverId"`
+	Protocol    string `json:"protocol"`
+	Subprotocol string `json:"subprotocol"` // ssh: scp o sftp si se abrió solo ese; vacío = los dos
+	Listening   string `json:"listening"`
+	Started     int64  `json:"started"`
+	Expires     int64  `json:"expires"` // unix ms
+	Write       bool   `json:"write"`
+	RecvDir     string `json:"recvDir"`
+	FromDir     string `json:"fromDir"`
+	Transfers   int64  `json:"transfers"`
+	Rejected    int64  `json:"rejected"`
 }
 
 func (b *Bridge) TransferServers() ([]TransferServerDTO, error) {
@@ -110,7 +112,7 @@ func (b *Bridge) TransferServers() ([]TransferServerDTO, error) {
 		r, err := v1.NewTransferServiceClient(c).ListServers(ctx, &v1.ListServersRequest{})
 		out := []TransferServerDTO{}
 		for _, s := range r.GetServers() {
-			out = append(out, TransferServerDTO{ServerID: s.ServerId, Protocol: s.Protocol, Listening: s.Listening, Started: s.StartedUnix, Write: s.Write,
+			out = append(out, TransferServerDTO{ServerID: s.ServerId, Protocol: s.Protocol, Subprotocol: s.Subprotocol, Listening: s.Listening, Started: s.StartedUnix, Expires: s.Expires, Write: s.Write,
 				RecvDir: s.RecvDir, FromDir: s.FromDir, Transfers: s.Transfers, Rejected: s.Rejected})
 		}
 		return out, err
@@ -125,6 +127,7 @@ type TransferSessionDTO struct {
 	Name        string  `json:"name"`
 	Direction   string  `json:"direction"` // "in" si el equipo sube, "out" si descarga
 	Protocol    string  `json:"protocol"`
+	Subprotocol string  `json:"subprotocol,omitempty"` // ssh: scp o sftp
 	Bytes       int64   `json:"bytes"`
 	Total       int64   `json:"total"` // 0 = desconocido
 	BytesPerSec float64 `json:"bytesPerSec"`
@@ -137,16 +140,17 @@ type TransferSessionDTO struct {
 
 // TransferRejectionDTO agrupa los rechazos de un servidor (misma IP, protocolo y causa); ip va sin puerto.
 type TransferRejectionDTO struct {
-	ServerID   string `json:"serverId"`
-	IP         string `json:"ip"`
-	Protocol   string `json:"protocol"`
-	Cause      string `json:"cause"`
-	Name       string `json:"name"`
-	Count      int64  `json:"count"`
-	First      int64  `json:"first"` // unix ms
-	Last       int64  `json:"last"`  // unix ms
-	Reason     string `json:"reason"`
-	ReasonCode string `json:"reasonCode"`
+	ServerID    string `json:"serverId"`
+	IP          string `json:"ip"`
+	Protocol    string `json:"protocol"`
+	Subprotocol string `json:"subprotocol,omitempty"` // ssh: scp o sftp; vacío si el rechazo llegó antes de elegirlo
+	Cause       string `json:"cause"`
+	Name        string `json:"name"`
+	Count       int64  `json:"count"`
+	First       int64  `json:"first"` // unix ms
+	Last        int64  `json:"last"`  // unix ms
+	Reason      string `json:"reason"`
+	ReasonCode  string `json:"reasonCode"`
 }
 
 type TransferSessionsDTO struct {
@@ -159,11 +163,11 @@ func (b *Bridge) TransferSessions(serverID string) (TransferSessionsDTO, error) 
 		r, err := v1.NewTransferServiceClient(c).ListTransferSessions(ctx, &v1.ListTransferSessionsRequest{ServerId: serverID})
 		out := TransferSessionsDTO{Sessions: []TransferSessionDTO{}, Rejections: []TransferRejectionDTO{}}
 		for _, s := range r.GetSessions() {
-			out.Sessions = append(out.Sessions, TransferSessionDTO{ID: s.Id, ServerID: s.ServerId, Client: s.Client, Name: s.Name, Direction: s.Direction, Protocol: s.Protocol,
+			out.Sessions = append(out.Sessions, TransferSessionDTO{ID: s.Id, ServerID: s.ServerId, Client: s.Client, Name: s.Name, Direction: s.Direction, Protocol: s.Protocol, Subprotocol: s.Subprotocol,
 				Bytes: s.Bytes, Total: s.Total, BytesPerSec: s.BytesPerSec, Started: s.Started, Ended: s.Ended, State: s.State, Error: s.Error, ErrorCode: s.ErrorCode})
 		}
 		for _, x := range r.GetRejections() {
-			out.Rejections = append(out.Rejections, TransferRejectionDTO{ServerID: x.ServerId, IP: x.Ip, Protocol: x.Protocol, Cause: x.Cause, Name: x.Name,
+			out.Rejections = append(out.Rejections, TransferRejectionDTO{ServerID: x.ServerId, IP: x.Ip, Protocol: x.Protocol, Subprotocol: x.Subprotocol, Cause: x.Cause, Name: x.Name,
 				Count: x.Count, First: x.First, Last: x.Last, Reason: x.Reason, ReasonCode: x.ReasonCode})
 		}
 		return out, err

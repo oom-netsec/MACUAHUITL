@@ -297,7 +297,8 @@ func (s *SessionServer) snapshot(now time.Time, loc string) (sess []*v1.Transfer
 	}
 	for k, g := range s.rej {
 		t := fileserve.Transfer{Error: g.err, ReasonT: g.reason}
-		rej = append(rej, &v1.TransferRejection{ServerId: s.id, Ip: k.ip, Protocol: g.proto, Cause: k.cause, Name: g.name, Count: g.count,
+		proto, sub := SSHProto(g.proto)
+		rej = append(rej, &v1.TransferRejection{ServerId: s.id, Ip: k.ip, Protocol: proto, Subprotocol: sub, Cause: k.cause, Name: g.name, Count: g.count,
 			First: g.first.UnixMilli(), Last: g.last.UnixMilli(), Reason: fileserve.ReasonIn(loc, t), ReasonCode: g.reason.Key})
 	}
 	return sess, rej
@@ -309,7 +310,8 @@ func (s *SessionServer) view(x *session, now time.Time, loc string) *v1.Transfer
 	if x.dir == "escritura" || x.dir == "write" {
 		dir = "in"
 	}
-	v := &v1.TransferSession{Id: x.id, ServerId: x.serverID, Client: x.client, Name: x.name, Direction: dir, Protocol: x.proto,
+	proto, sub := SSHProto(x.proto)
+	v := &v1.TransferSession{Id: x.id, ServerId: x.serverID, Client: x.client, Name: x.name, Direction: dir, Protocol: proto, Subprotocol: sub,
 		Bytes: x.bytes, Total: x.total, Started: x.started.UnixMilli(), State: x.state}
 	if x.state == "active" {
 		v.Bytes, v.Total = x.p.Bytes(), x.p.Total()
@@ -362,4 +364,13 @@ func perSec(n int64, d time.Duration) float64 {
 		return 0
 	}
 	return float64(n) / d.Seconds()
+}
+
+// SSHProto da el protocolo que ve el cliente y el subprotocolo: scp y sftp responden ssh con su nombre; ssh sin
+// subprotocolo (servidor con los dos, o rechazo antes de elegirlo) y los demás, tal cual.
+func SSHProto(p string) (proto, sub string) {
+	if p == "scp" || p == "sftp" {
+		return "ssh", p
+	}
+	return p, ""
 }

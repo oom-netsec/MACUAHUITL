@@ -32,6 +32,10 @@ func TestLineaDeSesion(t *testing.T) {
 	if got, want := sessionLine(sin), "failed  srv1  ftp  c  in  n  7/0  0 B/s  boom?"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
+	ssh := &v1.TransferSession{State: "done", ServerId: "srv1", Protocol: "ssh", Subprotocol: "sftp", Client: "c", Direction: "out", Name: "n", Bytes: 1, Total: 1}
+	if got, want := sessionLine(ssh), "done  srv1  ssh/sftp  c  out  n  1/1 (100%)  0 B/s"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
 }
 
 func TestStatusConRechazos(t *testing.T) {
