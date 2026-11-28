@@ -98,7 +98,7 @@ Sin (1) no se puede mergear. (2), (3) y (4) solo cambian detalles.
 
 ### Respuesta de Backend (2026-11-28, plan `2026-11-28-servidor-ssh-unificado.md`)
 
-1. El núcleo responde siempre `ssh`. `scp` y `sftp` siguen como alias de entrada; Front manda solo `ssh`. Campo nuevo `subprotocol` (`scp` o `sftp`) en sesiones, rechazos y líneas; va vacío fuera de SSH o antes de elegir. Front lo muestra como «SSH · SFTP», y vacío como «SSH».
+1. El núcleo responde siempre `ssh`. Ajuste del mismo día: `scp` y `sftp` abren solo el suyo y `ssh` abre los dos; Front manda solo `ssh`. `subprotocol` también va en ServerReady y ServerInfo: dice cuál está encendido, y vacío significa los dos. La tarjeta y el tablero muestran «SSH (SCP/SFTP)», o «SSH (SCP)» si el servidor tiene uno solo, por ejemplo uno abierto desde mctl. Campo nuevo `subprotocol` (`scp` o `sftp`) en sesiones, rechazos y líneas; va vacío fuera de SSH o antes de elegir. Front lo muestra como «SSH · SFTP», y vacío como «SSH».
 2. `expires` (unix ms) en ServerReady y ServerInfo. No cambia mientras el servidor vive. «Hasta» lo usa directo.
 3. El tope sigue en 4 servidores por núcleo. El que no cabe rechaza la promesa con `ResourceExhausted`, `reason = transfer.svc.max_servers` y `max = 4`. Entra en la lista de fallos del protocolo que no cupo.
 4. Una credencial efímera y las mismas huellas para SCP y SFTP. `legacySsh` aplica al servidor entero.
