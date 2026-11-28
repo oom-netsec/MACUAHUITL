@@ -22,9 +22,9 @@ import { useBatch, MAX_LIVE } from "../../lib/useBatch";
 import { Sparkline } from "../../components/charts/Mini";
 import { IfaceCharts, TalkerBars, TrapsTable, busiest, trend, type Counter, type Sample, type TrapMsg, type TrapRow } from "./VisParts";
 import "./visibility.css";
+import { tabs as subs } from "./tabs";
 
 type Sub = "topo" | "snmp" | "traps" | "flows" | "gnmi";
-import { tabs as subs } from "./tabs";
 
 // Ejecución en vivo (sondeo, escucha, suscripción): guarda los eventos que lleguen
 // antes de conocer el runId y descarta los de otras ejecuciones.

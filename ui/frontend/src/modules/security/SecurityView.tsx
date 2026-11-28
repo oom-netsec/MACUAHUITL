@@ -12,9 +12,9 @@ import { RadiusPanel } from "./RadiusPanel";
 import { TacacsPanel } from "./TacacsPanel";
 import "./security.css";
 import { tabInbox, useInbox } from "../../app/activity";
+import { tabs } from "./tabs";
 
 type Sub = "RADIUS" | "TACACS+" | "PKI" | "IKE/IPsec";
-import { tabs } from "./tabs";
 type Pki = "csr" | "ca" | "export" | "decode";
 
 function PkiPanel({ core }: { core: CoreAPI }) {

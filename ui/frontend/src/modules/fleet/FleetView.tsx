@@ -13,8 +13,8 @@ import { HopChain } from "./HopChain";
 import { Heatmap, type Level } from "./Heatmap";
 import { healthMatrix, summaryMatrix } from "./heat";
 import "./fleet.css";
-
 import { tabs as subs } from "./tabs";
+
 type Sub = (typeof subs)[number][0];
 
 // Antigüedad de la evidencia: el dato viejo se nota.

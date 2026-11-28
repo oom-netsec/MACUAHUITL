@@ -16,7 +16,7 @@ import { tabInbox, useInbox } from "../../app/activity";
 import { tabs } from "./tabs";
 import "./calc.css";
 
-const groups = [
+export const groups = [
   ["addressing", ["subnet", "vlsm", "summarize", "wildcard", "ipv6"]],
   ["transport", ["mtu", "tcp", "dscp"]],
   ["physical", ["optics"]],

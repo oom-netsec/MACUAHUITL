@@ -16,9 +16,9 @@ import { useT } from "../../lib/i18n";
 import { vocab } from "../../lib/vocab";
 import type { Key } from "../../lib/i18n/es";
 import "./analysis.css";
+import { tabs as subs } from "./tabs";
 
 type Sub = "findings" | "diff" | "timeline";
-import { tabs as subs } from "./tabs";
 const sevs: [Severity, Key][] = [["critica", "analysis.sev.critica"], ["alta", "analysis.sev.alta"], ["media", "analysis.sev.media"], ["baja", "analysis.sev.baja"], ["info", "analysis.sev.info"]];
 const sevName = Object.fromEntries(sevs) as Record<Severity, Key>;
 

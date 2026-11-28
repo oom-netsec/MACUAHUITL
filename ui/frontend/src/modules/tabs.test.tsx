@@ -17,6 +17,12 @@ describe("pestañas del manifiesto", () => {
   });
 });
 
+test("calc: los ids de los grupos de la vista y de calc/tabs.ts son los mismos", async () => {
+  const { groups } = await import("./calc/CalcView");
+  const { tabs } = await import("./calc/tabs");
+  expect(groups.flatMap(([, ids]) => [...ids]).sort()).toEqual(tabs.map(([id]) => id).sort());
+});
+
 // Una entrega en «<id>-tab» cambia la pestaña visible; Calc tiene dos niveles (grupo y calculadora).
 test.each([
   ["transfer-tab", "client", "Cliente", () => import("./transfer/TransferView").then((m) => m.TransferView)],

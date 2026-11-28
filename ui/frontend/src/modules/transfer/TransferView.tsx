@@ -4,9 +4,9 @@ import { useT } from "../../lib/i18n";
 import { Page, Tabs } from "../../components/Page";
 import { ClientPanel } from "./ClientPanel";
 import { ServerPanel } from "./ServerPanel";
+import { tabs as subs } from "./tabs";
 
 type Sub = "server" | "client";
-import { tabs as subs } from "./tabs";
 import { tabInbox, useInbox } from "../../app/activity";
 
 // Transferencias (fase 22a): servidor temporal de TFTP, FTP, SCP, SFTP y HTTP, y cliente de get y put.

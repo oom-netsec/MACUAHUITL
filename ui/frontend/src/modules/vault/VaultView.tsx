@@ -50,7 +50,9 @@ export function VaultView({ core }: { core: CoreAPI }) {
   // «Exportar respaldo» desde la paleta: solo lleva a la sección (que aparece cuando la bóveda cargó y está abierta); no exporta nada.
   const wantBackup = useRef(false);
   const toBackup = () => { const el = document.getElementById("vault-backup"); if (el && wantBackup.current) { wantBackup.current = false; el.scrollIntoView?.({ block: "start" }); el.focus(); } };
-  useInbox("vault-focus", () => { wantBackup.current = true; setTimeout(() => { wantBackup.current = false; }, 3000); toBackup(); });
+  const backupTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(backupTimer.current), []);
+  useInbox("vault-focus", () => { wantBackup.current = true; clearTimeout(backupTimer.current); backupTimer.current = setTimeout(() => { wantBackup.current = false; }, 3000); toBackup(); });
   useEffect(toBackup, [state, creds]);
   const onPreview = useCallback((open: boolean) => { previewOpen.current = open; }, []);
   const changed = useCallback(() => { vaultChanged(); return refresh(); }, [refresh]); // avisa a las demás vistas

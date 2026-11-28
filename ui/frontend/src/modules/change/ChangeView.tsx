@@ -21,12 +21,12 @@ import "./change.css";
 import { PendingRollbacks } from "../../components/PendingRollbacks";
 import { AssistBanner, AssistExecution } from "../../components/AssistRun";
 import { assistOwner } from "../../app/useShellStatus";
+import { tabs as subs } from "./tabs";
 
 // Ventana de cambio: la app solo recolecta (Patrol, comandos de lectura) y compara.
 // Nunca aplica configuración.
 
 type Sub = "prepost" | "upgrade" | "compliance";
-import { tabs as subs } from "./tabs";
 
 const verdictTone: Record<string, Tone> = { ok: "ok", review: "warn", regression: "bad" };
 const stateTone = (s: string): Tone => (s === "completed" ? "ok" : s === "failed" ? "bad" : s ? "info" : "");
