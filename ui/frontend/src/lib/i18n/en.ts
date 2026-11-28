@@ -3158,4 +3158,6 @@ export const en: Record<Key, string> = {
   "vault.backup.col.id": "ID in the backup",
   "vault.backup.col.targetId": "ID in the vault",
   "vault.backup.skipAll": "Skip all",
+  "shell.palette.results": "{n} results",
+  "shell.palette.results.one": "1 result",
 };

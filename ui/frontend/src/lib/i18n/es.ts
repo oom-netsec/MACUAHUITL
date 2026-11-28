@@ -3157,6 +3157,8 @@ export const es = {
   "vault.backup.col.id": "ID en el respaldo",
   "vault.backup.col.targetId": "ID en la bóveda",
   "vault.backup.skipAll": "Omitir todas",
+  "shell.palette.results": "{n} resultados",
+  "shell.palette.results.one": "1 resultado",
 };
 
 export type Key = keyof typeof es;

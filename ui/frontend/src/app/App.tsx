@@ -11,6 +11,7 @@ import { Icon } from "../components/Icon";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { I18nProvider, useLang, useSetLang, useT } from "../lib/i18n";
 import { setTheme } from "../lib/theme";
+import { paletteKey } from "../lib/platform";
 import { vaultChanged } from "../lib/vaultSignal";
 
 // `chrome` son los controles de la ventana sin marco; las pruebas no los necesitan.
@@ -176,7 +177,7 @@ function Shell({ core, chrome, initial, resync }: { core: CoreAPI; chrome?: Reac
             {mod.group && <>{t(groups[mod.group].label)}<span className="sep" aria-hidden="true">›</span></>}<b>{t(mod.label)}</b>
           </nav>
           <button className="search-trigger" onClick={() => setPalette(true)}>
-            <Icon name="search" /><span>{t("shell.search")}</span><kbd>Ctrl K</kbd>
+            <Icon name="search" /><span>{t("shell.search")}</span><kbd>{paletteKey()}</kbd>
           </button>
           <div className="titlebar-end">{chrome}</div>
         </div>
