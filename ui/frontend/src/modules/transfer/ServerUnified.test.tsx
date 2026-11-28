@@ -143,13 +143,22 @@ test("el done del bind puede llegar antes de que resuelva la promesa del runId: 
   expect(await screen.findByRole("alert")).toHaveTextContent("FTP · 21: Linux no deja abrir el puerto 21");
 });
 
-test("el tope de servidores del núcleo rechaza solo al protocolo que no cupo, con su motivo", async () => {
-  const full = Object.assign(new Error("rpc error: code = ResourceExhausted desc = demasiados servidores abiertos (máximo 4)"), { cause: { code: "ResourceExhausted", reason: "transfer.svc.max_servers", metadata: { max: "4" } } });
-  setup({ transferServe: vi.fn(async (p: TransferServeParams) => { if (p.protocol === "http") throw full; return `run-${p.protocol}`; }) });
+test("el tope de servidores del núcleo llega como done sin ready y rechaza solo al protocolo que no cupo, con su motivo", async () => {
+  const core = setup();
+  await fill("TFTP", "HTTP");
+  await open();
+  act(() => core.emitTransfer({ runId: "run-http", done: true, error: "rpc error: code = ResourceExhausted desc = demasiados servidores abiertos (máximo 4)", errorInfo: { code: "ResourceExhausted", reason: "transfer.svc.max_servers", metadata: { max: "4" } } }));
+  const list = await screen.findByRole("alert");
+  expect(list).toHaveTextContent("HTTP · 80: demasiados servidores abiertos (máximo 4)");
+  expect(list).not.toHaveTextContent("TFTP");
+});
+
+test("una promesa de abrir rechazada sin más datos también sale en la lista, solo con su protocolo", async () => {
+  setup({ transferServe: vi.fn(async (p: TransferServeParams) => { if (p.protocol === "http") throw new Error("rpc error: code = Internal desc = algo falló"); return `run-${p.protocol}`; }) });
   await fill("TFTP", "HTTP");
   await open();
   const list = await screen.findByRole("alert");
-  expect(list).toHaveTextContent("HTTP · 80: demasiados servidores abiertos (máximo 4)");
+  expect(list).toHaveTextContent("HTTP · 80: algo falló");
   expect(list).not.toHaveTextContent("TFTP");
 });
 
@@ -202,12 +211,10 @@ test("«Hasta» usa expires del núcleo, con la hora y los minutos que faltan", 
   expect(row).toHaveTextContent(`${hhmm(exp)} (en 18 min)`);
 });
 
-test("sin expires, «Hasta» sale de la hora de ready más los segundos pedidos", async () => {
-  const before = Date.now();
+test("sin expires, «Hasta» no inventa una hora", async () => {
   await openBoard([{ protocol: "tftp" }]);
-  const row = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")[1];
-  const after = Date.now();
-  expect(row.textContent).toMatch(new RegExp(`(${hhmm(before + 1800_000)}|${hhmm(after + 1800_000)}) \\(en 30 min\\)`));
+  const row = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row")[1] as HTMLTableRowElement;
+  expect(row.cells[3]).toHaveTextContent(/^—$/);
 });
 
 test("el contador sube con cada transferencia; las repetidas no cuentan y los rechazos van aparte", async () => {
@@ -260,4 +267,68 @@ test("la tarjeta de SSH dice «SSH (SCP/SFTP)» y da las órdenes de scp y sftp;
   const rows = within(screen.getByRole("table", { name: "Servicios activos" })).getAllByRole("row");
   expect(rows[1]).toHaveTextContent("SSH (SCP/SFTP)");
   expect(rows[2]).toHaveTextContent("SSH (SFTP)");
+});
+
+test("un error de campo compartido (minutos) sale sin el prefijo de un protocolo", async () => {
+  const core = setup();
+  await fill("TFTP", "FTP");
+  await userEvent.clear(screen.getByLabelText("Duración (minutos)"));
+  await userEvent.type(screen.getByLabelText("Duración (minutos)"), "0");
+  await open();
+  const a = await screen.findByRole("alert");
+  expect(a).toHaveTextContent("La duración debe ser de 1 a 1440 minutos.");
+  expect(a.textContent).not.toMatch(/^(TFTP|FTP)/);
+  expect(core.transferServe).not.toHaveBeenCalled();
+});
+
+test("dos protocolos con el mismo puerto no se abren y se dice cuál", async () => {
+  const core = setup();
+  await fill("FTP", SSH);
+  await userEvent.clear(screen.getByLabelText("Puerto FTP"));
+  await userEvent.type(screen.getByLabelText("Puerto FTP"), "22");
+  await open();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Dos protocolos usan el mismo puerto (22)");
+  expect(core.transferServe).not.toHaveBeenCalled();
+});
+
+test("un fallo que llega de un clic anterior no entra a la lista del clic actual", async () => {
+  let n = 0;
+  const core = setup({ transferServe: vi.fn(async (p: TransferServeParams) => `run-${p.protocol}-${n++}`) });
+  await fill("TFTP", "FTP");
+  await open();
+  await open();
+  act(() => core.emitTransfer({ runId: "run-ftp-1", done: true, ...denied("21") })); // del primer clic
+  await act(async () => {});
+  expect(screen.queryByRole("alert")).toBeNull();
+  act(() => core.emitTransfer({ runId: "run-ftp-3", done: true, ...denied("21") })); // del clic actual
+  expect(await screen.findByRole("alert")).toHaveTextContent("FTP · 21");
+});
+
+test("«Detener todo» se deshabilita mientras corre y el error de parada se limpia al quedar sin servidores", async () => {
+  const core = await openBoard([{ protocol: "tftp", listening: "192.0.2.10:69" }, { protocol: "ftp", listening: "192.0.2.10:21" }]);
+  let release: (v: boolean) => void = () => {};
+  vi.mocked(core.transferStop).mockImplementation((id: string) => (id === "s1" ? new Promise<boolean>((r) => { release = r; }) : Promise.reject(new Error("ya cerrado"))));
+  await userEvent.click(screen.getByRole("button", { name: "Detener todo" }));
+  expect(screen.getByRole("button", { name: "Detener todo" })).toBeDisabled();
+  await act(async () => release(true));
+  expect(await screen.findByRole("alert")).toHaveTextContent("ya cerrado");
+  expect(screen.getByRole("button", { name: "Detener todo" })).toBeEnabled();
+  vi.mocked(core.transferStop).mockResolvedValue(true);
+  await userEvent.click(screen.getByRole("button", { name: "Detener FTP 192.0.2.10:21" }));
+  await waitFor(() => expect(screen.queryByRole("table", { name: "Servicios activos" })).toBeNull());
+  expect(screen.queryByText(/ya cerrado/)).toBeNull();
+});
+
+test("el legacy pedido en cada clic es el de su runId aunque cambie la casilla después", async () => {
+  let n = 0;
+  const core = setup({ transferServe: vi.fn(async (p: TransferServeParams) => `run-${p.protocol}-${n++}`) });
+  await fill(SSH);
+  await userEvent.click(screen.getByLabelText("Compatibilidad con IOS antiguo"));
+  await open();
+  await userEvent.click(screen.getByLabelText("Compatibilidad con IOS antiguo")); // se apaga para el clic siguiente
+  await open();
+  act(() => core.emitTransfer({ runId: "run-ssh-0", ready: ready({ protocol: "ssh", listening: "192.0.2.10:22" }) }));
+  act(() => core.emitTransfer({ runId: "run-ssh-1", ready: ready({ serverId: "s2", protocol: "ssh", listening: "192.0.2.10:2222" }) }));
+  expect(await screen.findAllByText(/algoritmos SSH débiles/)).toHaveLength(1);
+  expect(within(screen.getByRole("group", { name: "SSH (SCP/SFTP) 192.0.2.10:22" })).getByText(/algoritmos SSH débiles/)).toBeInTheDocument();
 });

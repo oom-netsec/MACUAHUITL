@@ -3190,6 +3190,7 @@ export const es = {
   "transfer.board.detailBtn": "Ver detalle",
   "transfer.board.detail": "Ver detalle de {p}",
   "transfer.board.stop": "Detener {p}",
+  "transfer.err.portDup": "Dos protocolos usan el mismo puerto ({port}): cambia uno.",
 };
 
 export type Key = keyof typeof es;

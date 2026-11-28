@@ -3191,4 +3191,5 @@ export const en: Record<Key, string> = {
   "transfer.board.detailBtn": "Details",
   "transfer.board.detail": "Details of {p}",
   "transfer.board.stop": "Stop {p}",
+  "transfer.err.portDup": "Two protocols use the same port ({port}): change one.",
 };
