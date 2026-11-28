@@ -53,8 +53,12 @@ func FuzzRecorder(f *testing.F) {
 				default:
 					// Se pega «crypto pki import … pem terminal» con una llave (la END sin Enter) y el equipo la devuelve tras el eco.
 					llave := "-----BEGIN RSA PRIVATE KEY-----\rMIIEZQKEYCUERPO1\rZQKEYCUERPO2+/A\r-----END RSA PRIVATE KEY-----"
+					// El eco se parte en un punto que elige el fuzz y ahí cae un syslog (a veces a media línea del cuerpo).
 					r.Input([]byte("crypto pki import TP pem terminal password Zz9\r" + llave))
-					r.Output([]byte("\r\nR1(config)#crypto pki import TP pem terminal password Zz9\r\n" + strings.ReplaceAll(llave, "\r", "\r\n") + "\r\n"))
+					eco := "\r\nR1(config)#crypto pki import TP pem terminal password Zz9\r\n" + strings.ReplaceAll(llave, "\r", "\r\n") + "\r\n"
+					cuerpo := strings.Index(eco, "MIIE") // desde el cuerpo: partir la cabecera misma lo cubre la red por forma
+					k := cuerpo + n%(len(eco)-cuerpo)
+					r.Output([]byte(eco[:k] + "\r\n*Mar  1 00:00:01.123: %SYS-5-CONFIG_I: Configured from console by vty0\r\n" + eco[k:]))
 					r.Input([]byte("\r\r"))
 					r.Output([]byte("\r\nR1(config)#"))
 				}
