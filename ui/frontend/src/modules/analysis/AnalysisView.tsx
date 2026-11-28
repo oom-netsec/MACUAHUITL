@@ -11,14 +11,14 @@ import type { AnalysisReport, AnalysisWarning, CoreAPI, DiffReport, Severity, Ti
 import { Field, Notice } from "../../components/Field";
 import { EmptyState, Page, ResultPanel, Section, TabPanels, Tabs, Warnings, useResult } from "../../components/Page";
 import { JobField } from "../../components/JobField";
-import { useNav } from "../../app/activity";
+import { tabInbox, useInbox, useNav } from "../../app/activity";
 import { useT } from "../../lib/i18n";
 import { vocab } from "../../lib/vocab";
 import type { Key } from "../../lib/i18n/es";
 import "./analysis.css";
+import { tabs as subs } from "./tabs";
 
 type Sub = "findings" | "diff" | "timeline";
-const subs: [Sub, Key][] = [["findings", "analysis.sub.findings"], ["diff", "analysis.sub.diff"], ["timeline", "analysis.sub.timeline"]];
 const sevs: [Severity, Key][] = [["critica", "analysis.sev.critica"], ["alta", "analysis.sev.alta"], ["media", "analysis.sev.media"], ["baja", "analysis.sev.baja"], ["info", "analysis.sev.info"]];
 const sevName = Object.fromEntries(sevs) as Record<Severity, Key>;
 
@@ -197,6 +197,7 @@ function Timeline({ core, job, device, head }: { core: CoreAPI; job: string; dev
 export function AnalysisView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("findings");
+  useInbox("runs-tab", tabInbox(subs, setSub));
   const [job, setJob] = useState("");
   const [device, setDevice] = useState("");
   const head = (

@@ -3157,6 +3157,15 @@ export const es = {
   "vault.backup.col.id": "ID en el respaldo",
   "vault.backup.col.targetId": "ID en la bóveda",
   "vault.backup.skipAll": "Omitir todas",
+  "shell.palette.results": "{n} resultados",
+  "shell.palette.results.one": "1 resultado",
+  "shell.action.patrolNew": "Nuevo trabajo de Patrol",
+  "shell.action.vaultBackup": "Exportar respaldo de la bóveda",
+  "shell.palette.hosts": "Equipos",
+  "shell.palette.hostTitle": "Acciones para {name}",
+  "shell.palette.openTerminal": "Abrir terminal",
+  "shell.palette.searching": "Buscando equipos…",
+  "shell.palette.back": "volver",
 };
 
 export type Key = keyof typeof es;

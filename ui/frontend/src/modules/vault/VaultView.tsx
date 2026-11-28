@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useInbox } from "../../app/activity";
 import type { CoreAPI, Credential, VaultState } from "../../lib/core";
 import { ConfirmButton, Field, Notice, errorText } from "../../components/Field";
 import { CopyButton } from "../../components/Data";
@@ -46,6 +47,13 @@ export function VaultView({ core }: { core: CoreAPI }) {
   const refresh = useCallback(() => load().catch((e) => { reloadErr.current = { kind: "error", text: errorText(e) }; setMsg(reloadErr.current); }), [load]);
   // Cerrada desde la paleta o por tiempo, o núcleo reconectado: la vista se pone al día y el error de carga se va al reintentar.
   const [loadErr] = useCoreLoad(load, [load]);
+  // «Exportar respaldo» desde la paleta: solo lleva a la sección (que aparece cuando la bóveda cargó y está abierta); no exporta nada.
+  const wantBackup = useRef(false);
+  const toBackup = () => { const el = document.getElementById("vault-backup"); if (el && wantBackup.current) { wantBackup.current = false; el.scrollIntoView?.({ block: "start" }); el.focus(); } };
+  const backupTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(backupTimer.current), []);
+  useInbox("vault-focus", () => { wantBackup.current = true; clearTimeout(backupTimer.current); backupTimer.current = setTimeout(() => { wantBackup.current = false; }, 3000); toBackup(); });
+  useEffect(toBackup, [state, creds]);
   const onPreview = useCallback((open: boolean) => { previewOpen.current = open; }, []);
   const changed = useCallback(() => { vaultChanged(); return refresh(); }, [refresh]); // avisa a las demás vistas
 
@@ -103,7 +111,7 @@ export function VaultView({ core }: { core: CoreAPI }) {
               import: <ImportKeyForm key={importGen} core={core} onDone={changed} onClose={() => { setImportGen((g) => g + 1); setAdd("password"); }} />,
             })[which]} />
           </Section>
-          <BackupSection core={core} sshKeys={creds.filter((c) => c.hasSshKey).length} setMsg={setMsg} onImported={changed} onPreview={onPreview} onClosed={() => { previewOpen.current = false; setMsg({ kind: "error", text: t("vault.backup.discarded") }); changed(); }} />
+          <div id="vault-backup" tabIndex={-1}><BackupSection core={core} sshKeys={creds.filter((c) => c.hasSshKey).length} setMsg={setMsg} onImported={changed} onPreview={onPreview} onClosed={() => { previewOpen.current = false; setMsg({ kind: "error", text: t("vault.backup.discarded") }); changed(); }} /></div>
         </>
       )}
     </Page>

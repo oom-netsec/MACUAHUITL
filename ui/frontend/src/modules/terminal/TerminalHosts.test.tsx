@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { NavContext, type Delivery } from "../../app/activity";
 import userEvent from "@testing-library/user-event";
 import { TerminalView } from "./TerminalView";
 import { fakeCore } from "../../lib/fake";
@@ -238,4 +239,38 @@ test("un host telnet con credencial dice «Telnet · credencial en claro»", asy
   const c2 = fakeCore({ ...fakeInventory([{ ...telnetHost, credentialId: cred.id }]), listCredentials: vi.fn(async () => [cred]) });
   render(<TerminalView core={c2} />);
   expect((await screen.findByRole("button", { name: "Conectar a OLD-SW" })).closest("li")).toHaveTextContent("Telnet · credencial en claro");
+});
+
+test("la paleta abre un host telnet por terminal-host igual que el clic en la libreta; un id que no existe no abre nada", async () => {
+  const core = telnetCore();
+  const ui = (inbox: Record<string, Delivery>) => <NavContext.Provider value={{ go: () => {}, inbox }}><TerminalView core={core} /></NavContext.Provider>;
+  const view = render(ui({}));
+  await screen.findByRole("button", { name: "Conectar a OLD-SW" });
+  view.rerender(ui({ "terminal-host": { data: "f".repeat(32), n: 1 } }));
+  await waitFor(() => expect(core.listHosts).toHaveBeenCalled());
+  view.rerender(ui({ "terminal-host": { data: telnetHost.id, n: 2 } }));
+  await waitFor(() => expect(core.terminalOpen).toHaveBeenCalledTimes(1));
+  expect((core.terminalOpen as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual({ name: "OLD-SW", hostId: telnetHost.id, accept: [], rows: expect.any(Number), cols: expect.any(Number) });
+});
+
+test("terminal-host presente al montar Terminal: un host SSH con contraseña guardada solo llena el formulario", async () => {
+  const core = telnetCore();
+  const d: Delivery = { data: sampleHosts[0].id, n: 1 };
+  render(<NavContext.Provider value={{ go: () => {}, inbox: { "terminal-host": d } }}><TerminalView core={core} /></NavContext.Provider>);
+  await waitFor(() => expect(core.listCredentials).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByLabelText(/^Equipo/)).toHaveValue(sampleHosts[0].address));
+  expect(core.terminalOpen).not.toHaveBeenCalled();
+});
+
+test("terminal-host: remontar con la misma entrega (Reintentar) no abre otra sesión", async () => {
+  const core = telnetCore();
+  const d: Delivery = { data: telnetHost.id, n: 1 };
+  const ui = <NavContext.Provider value={{ go: () => {}, inbox: { "terminal-host": d } }}><TerminalView core={core} /></NavContext.Provider>;
+  const v = render(ui);
+  await waitFor(() => expect(core.terminalOpen).toHaveBeenCalledTimes(1));
+  v.unmount();
+  render(ui);
+  await screen.findByRole("button", { name: "Conectar a OLD-SW" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(core.terminalOpen).toHaveBeenCalledTimes(1);
 });

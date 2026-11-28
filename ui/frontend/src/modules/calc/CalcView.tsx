@@ -12,9 +12,11 @@ import { SummarizePanel } from "./SummarizePanel";
 import { TcpPanel } from "./TcpPanel";
 import { VlsmPanel } from "./VlsmPanel";
 import { WildcardPanel } from "./WildcardPanel";
+import { tabInbox, useInbox } from "../../app/activity";
+import { tabs } from "./tabs";
 import "./calc.css";
 
-const groups = [
+export const groups = [
   ["addressing", ["subnet", "vlsm", "summarize", "wildcard", "ipv6"]],
   ["transport", ["mtu", "tcp", "dscp"]],
   ["physical", ["optics"]],
@@ -27,6 +29,7 @@ const panels: Record<Sub, (p: { core: CoreAPI }) => ReactElement> = { subnet: Su
 export function CalcView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("subnet");
+  useInbox("calc-tab", tabInbox(tabs, setSub)); // el grupo se deduce de la calculadora
   const group = groups.find(([, ss]) => (ss as readonly Sub[]).includes(sub))![0];
   const subs: readonly Sub[] = groups.find(([g]) => g === group)![1];
   return (

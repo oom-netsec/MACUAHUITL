@@ -12,6 +12,7 @@ import { EmptyState, Page, ResultPanel, Section, TabPanels, Tabs, useResult } fr
 import { useT } from "../../lib/i18n";
 import { errInfo, type ErrInfo } from "../../lib/coreError";
 import type { Key } from "../../lib/i18n/es";
+import { tabInbox, useInbox } from "../../app/activity";
 import { DownloadButton, formatBytes } from "../../components/Files";
 import { Icon } from "../../components/Icon";
 import { IngestOptionsBox } from "../../components/ingest/IngestOptions";
@@ -21,9 +22,9 @@ import { useBatch, MAX_LIVE } from "../../lib/useBatch";
 import { Sparkline } from "../../components/charts/Mini";
 import { IfaceCharts, TalkerBars, TrapsTable, busiest, trend, type Counter, type Sample, type TrapMsg, type TrapRow } from "./VisParts";
 import "./visibility.css";
+import { tabs as subs } from "./tabs";
 
 type Sub = "topo" | "snmp" | "traps" | "flows" | "gnmi";
-const subs: [Sub, Key][] = [["topo", "visibility.sub.topo"], ["snmp", "visibility.sub.snmp"], ["traps", "visibility.sub.traps"], ["flows", "visibility.sub.flows"], ["gnmi", "visibility.sub.gnmi"]];
 
 // Ejecución en vivo (sondeo, escucha, suscripción): guarda los eventos que lleguen
 // antes de conocer el runId y descarta los de otras ejecuciones.
@@ -505,6 +506,7 @@ function GnmiPanel({ core, active, onRun }: PanelProps) {
 export function VisibilityView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("topo");
+  useInbox("visibility-tab", tabInbox(subs, setSub));
   const [running, setRunning] = useState<Partial<Record<Sub, boolean>>>({});
   const run = (s: Sub) => (r: boolean) => setRunning((m) => (!!m[s] === r ? m : { ...m, [s]: r }));
   return (

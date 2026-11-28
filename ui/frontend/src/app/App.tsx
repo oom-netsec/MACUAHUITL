@@ -11,6 +11,7 @@ import { Icon } from "../components/Icon";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { I18nProvider, useLang, useSetLang, useT } from "../lib/i18n";
 import { setTheme } from "../lib/theme";
+import { paletteKey } from "../lib/platform";
 import { vaultChanged } from "../lib/vaultSignal";
 
 // `chrome` son los controles de la ventana sin marco; las pruebas no los necesitan.
@@ -157,9 +158,11 @@ function Shell({ core, chrome, initial, resync }: { core: CoreAPI; chrome?: Reac
     { id: "lang-es", labelKey: "shell.action.langEs", icon: "command", run: () => setLang("es") },
     { id: "lang-en", labelKey: "shell.action.langEn", icon: "command", run: () => setLang("en") },
     { id: "sidebar", labelKey: "shell.action.sidebar", icon: "sidebar", keys: "Ctrl B", run: toggleSidebar },
+    { id: "patrol-new", labelKey: "shell.action.patrolNew", icon: "patrol", run: () => go("patrol", "new", "patrol-focus") },
+    { id: "vault-backup", labelKey: "shell.action.vaultBackup", icon: "lock", run: () => go("vault", "backup", "vault-focus") },
     { id: "lock", labelKey: "shell.action.lockVault", icon: "lock", run: () => { core.vaultLock().then(vaultChanged, () => {}); } },
     { id: "shortcuts", labelKey: "shell.action.shortcuts", icon: "keyboard", keys: "Ctrl /", run: () => setShortcuts(true) },
-  ], [core, setLang, toggleSidebar]);
+  ], [core, go, setLang, toggleSidebar]);
 
   const mod = modules.find((m) => m.id === current)!;
   const assist = shell.assist;
@@ -176,7 +179,7 @@ function Shell({ core, chrome, initial, resync }: { core: CoreAPI; chrome?: Reac
             {mod.group && <>{t(groups[mod.group].label)}<span className="sep" aria-hidden="true">›</span></>}<b>{t(mod.label)}</b>
           </nav>
           <button className="search-trigger" onClick={() => setPalette(true)}>
-            <Icon name="search" /><span>{t("shell.search")}</span><kbd>Ctrl K</kbd>
+            <Icon name="search" /><span>{t("shell.search")}</span><kbd>{paletteKey()}</kbd>
           </button>
           <div className="titlebar-end">{chrome}</div>
         </div>

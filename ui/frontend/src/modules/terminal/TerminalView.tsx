@@ -1,10 +1,10 @@
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, lazy, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { CoreAPI, Credential } from "../../lib/core";
 import { Field, Notice, Select, errorText } from "../../components/Field";
 import { EmptyState, Page, Section } from "../../components/Page";
 import { Icon } from "../../components/Icon";
 import { DownloadButton } from "../../components/Files";
-import { useInbox } from "../../app/activity";
+import { NavContext, useInbox, type Delivery } from "../../app/activity";
 import { SessionSearch } from "./SessionSearch";
 import { ViewMenu } from "./ViewMenu";
 import { ScriptsMenu } from "./ScriptsMenu";
@@ -24,6 +24,7 @@ import { useVaultVersion } from "../../lib/vaultSignal";
 import { hostsChanged } from "../inventory/signal";
 import { passwordCreds } from "../vault/api";
 import { HostPicker } from "../inventory/HostPicker";
+import type { Host } from "../inventory/api";
 import { targetOf } from "../../lib/targets";
 import { SavedHosts } from "./SavedHosts";
 import { HostKeyTrust } from "../../components/HostKeyTrust";
@@ -60,6 +61,8 @@ const stamp = (d: Date) => { const z = (n: number) => String(n).padStart(2, "0")
 const fileBase = (label: string) => label.replace(/[^\w.-]+/g, "_");
 // Tamaño con el que se abre la sesión: el último medido o una estimación por la ventana; el ajuste real llega con terminalResize.
 const estimate = () => ({ cols: Math.max(80, Math.min(300, Math.floor((window.innerWidth - 320) / 8.4))), rows: Math.max(24, Math.min(80, Math.floor(window.innerHeight * 0.6 / 16.8))) });
+
+const hostSeen = new WeakSet<Delivery>();
 
 export function TerminalView({ core }: { core: CoreAPI }) {
   const t = useT();
@@ -302,6 +305,17 @@ export function TerminalView({ core }: { core: CoreAPI }) {
     return true;
   };
   useInbox("terminal-insert", (data) => { const ins = decodeInsert(data); if (ins) void insert(tool, ins); }); // «Enviar a la terminal» de Scripts
+  const pickHost = (h: Host, cs = creds) => { if (h.protocol === "telnet" || !passwordCreds(cs).some((c) => c.id === h.credentialId)) { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); return; } setProto("ssh"); setOpenHk(null); setDevice(targetOf(h)); setCred(h.credentialId); setTyped(false); };
+  // «Abrir terminal» desde la paleta: el id del host de la libreta; hace lo mismo que elegirlo en el selector.
+  // useInbox reproduciría la última entrega al remontar (Reintentar) y abriría una sesión sin clic: aquí cada entrega se procesa una sola vez.
+  const hostDelivery = useContext(NavContext).inbox["terminal-host"];
+  const busyRef = useRef(busy); busyRef.current = busy;
+  useEffect(() => {
+    if (!hostDelivery || hostSeen.has(hostDelivery)) return;
+    hostSeen.add(hostDelivery);
+    // Las credenciales se piden junto con los hosts: con Terminal recién montada `creds` aún está vacío.
+    void Promise.all([core.listHosts(), core.listCredentials()]).then(([l, cs]) => { const h = l.find((x) => x.id === hostDelivery.data); if (h && !busyRef.current) pickHost(h, cs); }, () => {});
+  }, [hostDelivery]);
 
   // Huella nueva o cambiada: el aviso compartido (HostKeyTrust) la muestra con la orden para compararla y entrega el par {host, huella}
   // del destino, nunca lo del campo de huellas ni respuestas. Con un host guardado la UI no conoce la dirección: sirve la que informó el
@@ -339,7 +353,7 @@ export function TerminalView({ core }: { core: CoreAPI }) {
     <>
       {/* Cada host abre con su propio protocolo (lo pone el núcleo): la lista sirve aunque el formulario manual esté en Telnet. */}
       <SavedHosts core={core} creds={creds} busy={busy} onConnect={(h) => { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); }} />
-      <HostPicker core={core} disabled={busy} onPick={(h) => { if (h.protocol === "telnet" || !passwordCreds(creds).some((c) => c.id === h.credentialId)) { void open("", h.name, "", h.id, h.startCommand, h.credentialId || h.protocol === "telnet" ? "" : shownUser, [], h.protocol === "telnet" ? "telnet" : "ssh"); return; } setProto("ssh"); setOpenHk(null); setDevice(targetOf(h)); setCred(h.credentialId); setTyped(false); }} />
+      <HostPicker core={core} disabled={busy} onPick={(h) => pickHost(h)} />
       <div className="field-row">
         <Select label={t("ssh.proto")} value={proto} onChange={(v) => { setProto(v); setOpenHk(null); if (v === "telnet") setTyped(true); }} w="sm" options={[["ssh", "SSH"], ["telnet", "Telnet"]]} />
         {<Select label={t("ssh.cred")} value={typed || !credOk ? TYPED : credOk} onChange={(v) => { setTyped(v === TYPED); if (v !== TYPED) setCred(v); }} w="md" options={[...passwordCreds(creds).map((c) => [c.id, `${c.label} (${c.username})`] as [string, string]), [TYPED, t("ssh.credTyped")] as [string, string]]} />}

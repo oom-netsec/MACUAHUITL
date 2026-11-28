@@ -11,9 +11,10 @@ import { IkePanel } from "./IkePanel";
 import { RadiusPanel } from "./RadiusPanel";
 import { TacacsPanel } from "./TacacsPanel";
 import "./security.css";
+import { tabInbox, useInbox } from "../../app/activity";
+import { tabs } from "./tabs";
 
 type Sub = "RADIUS" | "TACACS+" | "PKI" | "IKE/IPsec";
-const subs: Sub[] = ["RADIUS", "TACACS+", "PKI", "IKE/IPsec"];
 type Pki = "csr" | "ca" | "export" | "decode";
 
 function PkiPanel({ core }: { core: CoreAPI }) {
@@ -31,9 +32,10 @@ function PkiPanel({ core }: { core: CoreAPI }) {
 export function SecurityView({ core }: { core: CoreAPI }) {
   const t = useT();
   const [sub, setSub] = useState<Sub>("RADIUS");
+  useInbox("security-tab", tabInbox(tabs, setSub));
   return (
     <Page title={t("security.title")} description={t("security.desc")}
-      tabs={<Tabs label={t("security.tool")} value={sub} onChange={setSub} tabs={subs.map((s) => [s, s] as [Sub, string])} />}>
+      tabs={<Tabs label={t("security.tool")} value={sub} onChange={setSub} tabs={tabs.map(([s]) => [s, s] as [Sub, string])} />}>
       <TabPanels value={sub} render={(s) => s === "RADIUS" ? <RadiusPanel core={core} /> : s === "TACACS+" ? <TacacsPanel core={core} /> : s === "IKE/IPsec" ? <IkePanel core={core} /> : <PkiPanel core={core} />} />
     </Page>
   );
