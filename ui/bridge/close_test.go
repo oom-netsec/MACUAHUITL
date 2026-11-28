@@ -15,9 +15,17 @@ type slowAssist struct {
 	v1.UnimplementedAssistServiceServer
 	runs  []*v1.AssistRunState
 	delay time.Duration
+	plazo chan time.Duration // si no es nil, recibe el plazo con que llegó la llamada (0 = sin plazo)
 }
 
 func (f *slowAssist) ListRuns(ctx context.Context, _ *v1.ListRunsRequest) (*v1.ListRunsResponse, error) {
+	if f.plazo != nil {
+		d := time.Duration(0)
+		if dl, ok := ctx.Deadline(); ok {
+			d = time.Until(dl)
+		}
+		f.plazo <- d
+	}
 	select {
 	case <-time.After(f.delay):
 	case <-ctx.Done():
@@ -46,9 +54,14 @@ func TestBusyConsultaAlNucleoLasEjecucionesVivas(t *testing.T) {
 	if Busy(busyConNucleo(t, &slowAssist{})) {
 		t.Fatal("sin ejecuciones vivas no avisa")
 	}
-	t0 := time.Now()
-	if Busy(busyConNucleo(t, &slowAssist{runs: []*v1.AssistRunState{{RunId: "r1", Active: true}}, delay: 10 * time.Second})) || time.Since(t0) > 3*time.Second {
+	// Un núcleo mudo no bloquea el cierre: la consulta lleva su plazo (busyPlazo) y, vencido, no avisa. Sin medir el tiempo
+	// total con el reloj real, que en un runner cargado incluye conectar.
+	mudo := &slowAssist{runs: []*v1.AssistRunState{{RunId: "r1", Active: true}}, delay: time.Hour, plazo: make(chan time.Duration, 1)}
+	if Busy(busyConNucleo(t, mudo)) {
 		t.Fatal("un núcleo que no responde no debe bloquear el cierre")
+	}
+	if d := <-mudo.plazo; d <= 0 || d > busyPlazo {
+		t.Fatalf("la consulta llegó con plazo %v; quería (0, %v]", d, busyPlazo)
 	}
 }
 
