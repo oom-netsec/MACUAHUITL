@@ -32,6 +32,7 @@ import { inventoryWails, type InventoryAPI } from "../modules/inventory/api";
 import { scriptsWails, type ScriptsAPI } from "../modules/scripts/api";
 import { settingsWails, type SettingsAPI } from "../modules/settings/api";
 import { packsWails, type PacksAPI } from "../modules/packs/api";
+import { reviewWails, type ReviewAPI } from "../modules/review/api";
 import { pastePreview, safeFileName } from "./safeText";
 
 export type CoreStatus = "connected" | "disconnected";
@@ -121,7 +122,8 @@ export interface CoreAPI extends
   InventoryAPI,
   ScriptsAPI,
   SettingsAPI,
-  PacksAPI {}
+  PacksAPI,
+  ReviewAPI {}
 
 const svc = "github.com/oom-netsec/MACUAHUITL/ui/bridge.Bridge.";
 const call = <T,>(m: string, ...a: unknown[]) => Call.ByName(svc + m, ...a) as Promise<T>;
@@ -220,4 +222,5 @@ export const wailsCore: CoreAPI = {
   ...scriptsWails(call),
   ...settingsWails(call),
   ...packsWails(call),
+  ...reviewWails(call),
 };

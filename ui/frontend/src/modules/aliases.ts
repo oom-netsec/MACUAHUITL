@@ -12,4 +12,5 @@ export const aliases: Record<string, string> = {
   calc: "vlsm cidr wildcard",
   "calc/subnet": "cidr",
   vault: "credenciales secretos credentials secrets",
+  review: "tac evidencia evidence mask secretos secrets",
 };
