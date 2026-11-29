@@ -9,8 +9,9 @@ import (
 // ---- Revisión de la evidencia antes de TAC ----
 // El núcleo nunca manda el texto de un secreto: solo dónde está y por qué regla.
 
-// ReviewFindingDTO es un hallazgo: línea (0 = «y N más» de un grupo heurístico, con la cuenta en length), columna y largo
-// en runas, la regla, su texto traducido y la confianza (rule | heuristic).
+// ReviewFindingDTO es un hallazgo: línea (0 = «y N más» de un grupo, con la cuenta en length), columna y largo en runas,
+// la regla, su texto traducido y la confianza (rule | heuristic). El resumen de los hallazgos por regla pasados del tope
+// de 200 por archivo es rule = "more", confidence = "rule", line = 0 y la cuenta en length.
 type ReviewFindingDTO struct {
 	Line       int64  `json:"line"`
 	Col        int32  `json:"col"`
@@ -22,7 +23,8 @@ type ReviewFindingDTO struct {
 
 // ReviewStart revisa una carpeta, un .zip o un archivo (ruta absoluta; platform opcional) y emite review:file {runId, name,
 // masked, findings[], lines, skipped, skippedCode} por archivo, review:summary {runId, files, skipped, lines, masked,
-// findingsRule, findingsHeuristic} y review:done {runId, error?, errorInfo?}. Se corta con ReviewCancel(runId).
+// findingsRule, findingsHeuristic} y review:done {runId, error?, errorInfo?} (al final siempre; sin error y sin review:summary si se
+// canceló; con error la revisión quedó incompleta). Se corta con ReviewCancel(runId).
 func (b *Bridge) ReviewStart(path, platform string) (string, error) {
 	c, err := b.client()
 	if err != nil {

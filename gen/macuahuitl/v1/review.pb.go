@@ -158,11 +158,11 @@ func (*ReviewResponse_Summary) isReviewResponse_Event() {}
 type ReviewFile struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`                                                                                // relativa a path; dentro de un zip, «trabajo.zip!/R1/show_run.txt»; saneada para mostrar
-	Masked        map[string]int64       `protobuf:"bytes,2,rep,name=masked,proto3" json:"masked,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"` // marcadores presentes, por tipo
+	Masked        map[string]int64       `protobuf:"bytes,2,rep,name=masked,proto3" json:"masked,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"` // marcadores presentes, por tipo ([a-z0-9-]{1,40}; lo demás, «other»)
 	Findings      []*ReviewFinding       `protobuf:"bytes,3,rep,name=findings,proto3" json:"findings,omitempty"`
 	Lines         int64                  `protobuf:"varint,4,opt,name=lines,proto3" json:"lines,omitempty"`
 	Skipped       string                 `protobuf:"bytes,5,opt,name=skipped,proto3" json:"skipped,omitempty"`                            // vacío si se revisó; si no, el motivo en el idioma de la petición
-	SkippedCode   string                 `protobuf:"bytes,6,opt,name=skipped_code,json=skippedCode,proto3" json:"skipped_code,omitempty"` // clave estable: review.skip.binary, too_big, zip_limit, unreadable
+	SkippedCode   string                 `protobuf:"bytes,6,opt,name=skipped_code,json=skippedCode,proto3" json:"skipped_code,omitempty"` // clave estable: review.skip.binary, too_big, zip_limit, unreadable, long_line
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -240,13 +240,15 @@ func (x *ReviewFile) GetSkippedCode() string {
 }
 
 type ReviewFinding struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Line          int64                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`                        // desde 1; 0 = resumen de un grupo heurístico (length = los que faltan)
-	Col           int32                  `protobuf:"varint,2,opt,name=col,proto3" json:"col,omitempty"`                          // columna en runas, desde 1
-	Length        int32                  `protobuf:"varint,3,opt,name=length,proto3" json:"length,omitempty"`                    // runas del tramo; el texto nunca viaja
-	Rule          string                 `protobuf:"bytes,4,opt,name=rule,proto3" json:"rule,omitempty"`                         // tipo de mask (enable-secret…) o heurística (entropy, keyword)
-	RuleText      string                 `protobuf:"bytes,5,opt,name=rule_text,json=ruleText,proto3" json:"rule_text,omitempty"` // la regla explicada en el idioma de la petición
-	Confidence    string                 `protobuf:"bytes,6,opt,name=confidence,proto3" json:"confidence,omitempty"`             // rule o heuristic
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// desde 1; 0 = resumen de un grupo (length = los que faltan): de una regla heurística, o rule = "more" con
+	// confidence = "rule" (hallazgos por regla pasados del tope de 200 por archivo)
+	Line          int64  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`
+	Col           int32  `protobuf:"varint,2,opt,name=col,proto3" json:"col,omitempty"`                          // columna en runas, desde 1
+	Length        int32  `protobuf:"varint,3,opt,name=length,proto3" json:"length,omitempty"`                    // runas del tramo; el texto nunca viaja
+	Rule          string `protobuf:"bytes,4,opt,name=rule,proto3" json:"rule,omitempty"`                         // tipo de mask (enable-secret…) o heurística (entropy, keyword)
+	RuleText      string `protobuf:"bytes,5,opt,name=rule_text,json=ruleText,proto3" json:"rule_text,omitempty"` // la regla explicada en el idioma de la petición
+	Confidence    string `protobuf:"bytes,6,opt,name=confidence,proto3" json:"confidence,omitempty"`             // rule o heuristic
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

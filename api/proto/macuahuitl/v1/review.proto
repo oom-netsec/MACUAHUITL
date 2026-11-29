@@ -23,15 +23,17 @@ message ReviewResponse {
 
 message ReviewFile {
   string name = 1;                  // relativa a path; dentro de un zip, «trabajo.zip!/R1/show_run.txt»; saneada para mostrar
-  map<string, int64> masked = 2;    // marcadores presentes, por tipo
+  map<string, int64> masked = 2;    // marcadores presentes, por tipo ([a-z0-9-]{1,40}; lo demás, «other»)
   repeated ReviewFinding findings = 3;
   int64 lines = 4;
   string skipped = 5;               // vacío si se revisó; si no, el motivo en el idioma de la petición
-  string skipped_code = 6;          // clave estable: review.skip.binary, too_big, zip_limit, unreadable
+  string skipped_code = 6;          // clave estable: review.skip.binary, too_big, zip_limit, unreadable, long_line
 }
 
 message ReviewFinding {
-  int64 line = 1;                   // desde 1; 0 = resumen de un grupo heurístico (length = los que faltan)
+  // desde 1; 0 = resumen de un grupo (length = los que faltan): de una regla heurística, o rule = "more" con
+  // confidence = "rule" (hallazgos por regla pasados del tope de 200 por archivo)
+  int64 line = 1;
   int32 col = 2;                    // columna en runas, desde 1
   int32 length = 3;                 // runas del tramo; el texto nunca viaja
   string rule = 4;                  // tipo de mask (enable-secret…) o heurística (entropy, keyword)

@@ -91,8 +91,13 @@ message ReviewSummary {
 - **Agrupado de heurísticos:** van agrupados por regla. Cada grupo da las primeras 5 ubicaciones y uno final con
   `rule` igual a la regla, `confidence = "heuristic"`, `line = 0` y la cuenta de los que faltan en `length` («y 37
   más»). En un show tech, los seriales, hashes e IDs no tapan los hallazgos de verdad.
-- **Errores:** de uso con `InvalidArgument` y `reason_code` (`review.err.not_found`, `review.err.not_absolute`…),
-  igual que los demás servicios.
+- **Hallazgo `rule="more"`:** pasados 200 hallazgos por regla en un archivo, el último es `rule = "more"`,
+  `confidence = "rule"`, `line = 0` y la cuenta de los que faltan en `length`. El resumen (`findings_rule`) suma esa cuenta.
+- **Heurísticos:** cada grupo guarda las 5 ubicaciones de mayor entropía (no las primeras) y las ordena de mayor a menor.
+- **Errores:** de uso con `InvalidArgument` y `reason_code` (`review.err.not_found`, `review.err.not_absolute`,
+  `review.err.not_regular` para una tubería o un dispositivo, `review.err.unreadable` para una carpeta sin permiso),
+  igual que los demás servicios. Un error de envío con el cliente aún conectado sale como `Unavailable`; solo el cierre
+  del stream por el cliente termina sin error.
 - **Cancelación:** se cancela cerrando el stream. Lo ya mandado queda.
 
 ## Límites (la evidencia puede venir de afuera)
@@ -105,6 +110,10 @@ message ReviewSummary {
   - proporción de compresión de 200 o menos;
   - nombres con `..` o absolutos se saltan con `skipped_code`;
   - no se extrae a disco: se lee en memoria por entrada, con tope.
+- **Línea larga:** una línea de más de 1 MiB salta el archivo (`review.skip.long_line`); se lee con tope, sin cargarla.
+- **Tipos de marcador:** el tipo de un `<MASKED:…>` del archivo solo cuenta si cumple `^[a-z0-9-]{1,40}$` y hay lugar
+  (64 tipos por archivo); lo demás suma en el tipo `other`.
+- **Cadena de certificados:** `crypto pki certificate chain …` y su hex son públicos y no dan hallazgos.
 - **Binarios:** con NUL en los primeros 8 KiB se saltan (`review.skip.binary`).
 - **Tamaño:** un archivo de más de 256 MiB se salta (`review.skip.too_big`).
 - **Auditoría:** `review.run` registra la ruta, los archivos, los saltados y los hallazgos por confianza, sin nombres de
@@ -126,6 +135,11 @@ message ReviewSummary {
 - La UI recibe solo ubicación y regla.
 - «Abrir en la línea» puede abrir el archivo en el visor que ya exista. El núcleo no manda el texto.
 - Para el texto de cada regla, `rule_text` ya viene traducido.
+- Códigos nuevos de saltado y de tipo: `review.skip.long_line`, `review.err.not_regular` y el tipo de marcador `other`.
+- Hallazgo `rule = "more"`: `confidence = "rule"`, `line = 0` y la cuenta de los que faltan en `length`; se muestra como
+  «y N más a la vista», igual que el resumen de un grupo heurístico.
+- Evento `review:done {runId, error?, errorInfo?}`: llega siempre al final. Sin `error` es que terminó bien o que se
+  canceló; si se canceló no hubo `review:summary` antes. Con `error` la revisión quedó incompleta.
 - `rule` se muestra como fuga, la más grave primero. `heuristic` se muestra como «revisar», nunca como fuga.
 
 ## Pruebas (fallan primero)
