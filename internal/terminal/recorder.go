@@ -331,13 +331,17 @@ func (r *Recorder) outLine(l string) {
 	} else {
 		// La suma de la memoria va solo en lo que se graba y en lo que >>> muestra (donde solo tapa más): las decisiones
 		// siguen con la línea de siempre.
-		sum := memoSuma(out, pfx, mfrag, memo)
-		if cmdSrc != "" && strings.HasPrefix(sum, pfx) {
-			c, _ := mask.CutCommand(r.blk2, cmdSrc, sum[len(pfx):])
-			sum = pfx + c
+		grabar := func(out string) string { // la suma de la memoria y, si toca, el corte de Command del eco con Tab o retroceso
+			sum := memoSuma(out, pfx, mfrag, memo)
+			if cmdSrc != "" && strings.HasPrefix(sum, pfx) {
+				c, _ := mask.CutCommand(r.blk2, cmdSrc, sum[len(pfx):])
+				sum = pfx + c
+			}
+			return sum
 		}
+		sum := grabar(out)
 		if o := r.matchEcho(raw, out, sum); o != out {
-			out, sum = o, memoSuma(o, pfx, mfrag, memo)
+			out, sum = o, grabar(o)
 		}
 		r.lastOut, r.lastSum = out, sum
 		r.emit(r.pendAt.Format(stamp) + " " + sum + "\n")
@@ -594,7 +598,7 @@ func (r *Recorder) ecoExec(text, raw string) bool {
 		for i, p := range parts {
 			parts[i] = regexp.QuoteMeta(p)
 		}
-		if re, err := regexp.Compile(`^` + strings.Join(parts, `\S*\s?`) + `\s*$`); err == nil && re.MatchString(text) {
+		if re, err := regexp.Compile(`^` + strings.Join(parts, `\S*\s?`) + `\s*$`); err == nil && (re.MatchString(text) || raw != "" && len(raw) <= ecoTabMax && re.MatchString(raw)) {
 			return true
 		}
 	}

@@ -3,6 +3,7 @@ package terminal
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Un comando de configuración tecleado en exec (sin «conf t», un error frecuente) con una comilla desparejada antes de
@@ -68,6 +69,8 @@ func TestComandoDeConfigEnExecConTabYRetroceso(t *testing.T) {
 		{"dos tabs", `x" user` + "\t" + `u sec` + "\t" + `Zq7Sa1x` + "\r", `x" username u secret Zq7Sa1x`},
 		{"retroceso", `0" "0 enable secret Zq7Sa1xX` + "\x7f\r", `0" "0 enable secret Zq7Sa1xX` + "\b \b"},
 		{"retroceso nbsp", "username u password\u00a0Zq7Sa1xX\x7f\r", "username u password\u00a0Zq7Sa1xX\b \b"},
+		{"tab y retroceso", `0" "0 ena` + "\t" + ` secret Zq7Sa1xQ` + "\x7f\r", `0" "0 enable secret Zq7Sa1xQ` + "\b \b"},
+		{"tab y retroceso user", "user\tu password Zq7 Sa1xQ\x7f\r", "username u password Zq7 Sa1xQ\b \b"},
 		{"tab al final", `0" "0 enable secret Zq7Sa1x lin` + "\t\r", `0" "0 enable secret Zq7Sa1x line  `},
 	} {
 		for _, pr := range []string{"R1#", "R1(config)#"} {
@@ -105,5 +108,29 @@ func TestEcoConTabNoCambiaLaMemoria(t *testing.T) {
 		tec("enable secret Pa55 w0rd.\r"), eq("enable secret Pa55 w0rd.\r\nR1(config)#"), eq("\r\nReply: Pa55 w0rd.\r\n")})
 	if !strings.Contains(s, "Reply: <MASKED:secret>\n") {
 		t.Errorf("%s", s)
+	}
+}
+
+// El corte del eco con Tab se suma sobre la línea ya sumada: lo que la memoria tapó (también antes del primer marcador,
+// la cabeza de una frase) sigue tapado.
+func TestEcoConTabSobreLaSuma(t *testing.T) {
+	for _, c := range []struct {
+		mem      []string
+		eco, ver string
+	}{
+		{[]string{"Zq7X2IR2", "Zq7X2IR2 q9z"}, `0" "0 Zq7X2IR2 q9z`, "q9z"},
+		{[]string{"Zq7X2IR2", "abc1 Zq7X2IR2"}, `0" "0 abc1 Zq7X2IR2`, "abc1"},
+	} {
+		var b strings.Builder
+		r := NewRecorder(&b, func() time.Time { return time.Unix(0, 0).UTC() })
+		r.Output([]byte("R1#\r\n")) // un prompt sin pendientes vacía la memoria: se carga después
+		r.secrets, r.win = c.mem, 5
+		r.Output([]byte("R1#"))
+		r.Input([]byte(c.eco + " ena\t secret Zq7Sa1x\r"))
+		r.Output([]byte(c.eco + " enable secret Zq7Sa1x\r\nR1#"))
+		r.Close()
+		if out := b.String(); strings.Contains(out, c.ver) || strings.Contains(out, "Zq7") {
+			t.Errorf("%v:\n%s", c.mem, out)
+		}
 	}
 }
