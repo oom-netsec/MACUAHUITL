@@ -341,6 +341,9 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 			}
 			spans := st.LineSpans(line)
 			for _, s := range spans {
+				if s.Kind == mask.KindCertificate { // la cadena de certificados es pública
+					continue
+				}
 				if len(rules) < MaxRuleFinds {
 					rules = append(rules, Finding{Line: f.Lines, Col: col(line, s.Start), Length: utf8.RuneCountInString(line[s.Start : s.Start+s.Len]), Rule: s.Kind, Confidence: ConfRule})
 				} else {

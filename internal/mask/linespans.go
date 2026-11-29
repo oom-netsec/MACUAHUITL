@@ -17,14 +17,25 @@ type Span struct {
 	Kind       string
 }
 
+// KindCertificate es el tipo de lo que el estado «chain» tapa (cabecera, cuerpo y quit de una cadena de certificados):
+// no es un secreto, solo texto largo que Line no repite.
+const KindCertificate = "certificate"
+
 // LineSpans es la misma pasada de Line (con el mismo estado), pero devuelve los tramos de raw que taparía en vez del texto
 // tapado. Los marcadores que raw ya traía no cuentan. Una línea omitida (cuerpo de una llave) es un tramo entero de tipo
 // private-key. Si no se logra alinear raw con la salida, devuelve la línea entera con el tipo del primer marcador.
 func (s *Stream) LineSpans(raw string) []Span {
 	line, _ := splitEOL(raw)
+	inChain := s.skip == "chain" // la cadena de certificados (pública) la tapa el estado «chain», no una llave privada
 	out, ok := s.Line(raw)
 	if !ok {
+		if inChain {
+			return []Span{{0, len(line), KindCertificate}}
+		}
 		return []Span{{0, len(line), "private-key"}}
+	}
+	if certChain.MatchString(line) {
+		return []Span{{0, len(line), KindCertificate}}
 	}
 	if out == raw {
 		return nil

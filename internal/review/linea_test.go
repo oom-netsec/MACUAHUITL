@@ -98,3 +98,26 @@ func TestResumenSumaElMore(t *testing.T) {
 		t.Fatalf("%d", s.FindingsRule)
 	}
 }
+
+const cadena = `crypto pki certificate chain TP-self-signed-1234567890
+ certificate self-signed 01
+  3082032A 30820212 A0030201 02020101 300D0609 2A864886 F70D0101 05050030
+  31312F30 2D060355 04031326 494F532D 53656C66 2D536967 6E65642D 43657274
+
+  A0A1B2C3 D4E5F607 18293A4B 5C6D7E8F 9A0B1C2D 3E4F5061 7283940A B1C2D3E4
+  	quit
+!
+hostname R1
+`
+
+func TestCadenaDeCertificadosEsPublica(t *testing.T) {
+	f, err := scan(context.Background(), strings.NewReader(cadena), "ios-xe", 1<<20)
+	if err != nil || len(f.Findings) != 0 {
+		t.Fatalf("%v %+v", err, f.Findings)
+	}
+	// una llave privada a la vista sigue saliendo
+	f, _ = scan(context.Background(), strings.NewReader(cadena+"-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----\n"), "ios-xe", 1<<20)
+	if len(f.Findings) == 0 || f.Findings[0].Rule != "private-key" {
+		t.Fatalf("%+v", f.Findings)
+	}
+}

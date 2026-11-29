@@ -79,3 +79,16 @@ func TestLineSpansTipoSaneado(t *testing.T) {
 		t.Fatal("kindOK")
 	}
 }
+
+func TestLineSpansCadenaEsCertificado(t *testing.T) {
+	var s Stream
+	for _, l := range []string{"crypto pki certificate chain TP-1\n", " certificate self-signed 01\n", "  3082032A 30820212\n", "\n", "  \tquit\n"} {
+		sp := s.LineSpans(l)
+		if len(sp) != 1 || sp[0].Kind != KindCertificate {
+			t.Fatalf("%q: %+v", l, sp)
+		}
+	}
+	if sp := s.LineSpans("hostname R1\n"); sp != nil {
+		t.Fatalf("%+v", sp)
+	}
+}
