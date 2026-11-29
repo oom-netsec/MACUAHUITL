@@ -956,8 +956,12 @@ func maskLine(line, block, platform string, counts map[string]int) string {
 	}
 	for changed := true; changed; {
 		changed = false
-		for _, r := range iosRules {
-			if r.block != "" && r.block != block || r.not != nil && r.not.MatchString(line) || r.notFn != nil && r.notFn(line, platform) {
+		puede, filtro := reglasPosibles(line)
+		for i, r := range iosRules {
+			if r.block != "" && r.block != block || filtro && !puede.tiene(i) {
+				continue // la línea no trae ninguna palabra obligatoria de la regla: no puede cumplirla
+			}
+			if r.not != nil && r.not.MatchString(line) || r.notFn != nil && r.notFn(line, platform) {
 				continue
 			}
 			m := r.re.FindStringSubmatch(line)
@@ -980,6 +984,7 @@ func maskLine(line, block, platform string, counts map[string]int) string {
 			}
 			counts[r.kind]++
 			line, changed = m[1]+"<MASKED:"+r.kind+">"+keepParity(v)+m[3], true
+			puede, filtro = reglasPosibles(line) // las reglas que siguen ven la línea nueva
 		}
 	}
 	// Una descripción o un comentario de ACL es texto libre: no se toca.

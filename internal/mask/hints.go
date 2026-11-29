@@ -126,3 +126,73 @@ func shortest(ws []string) int {
 	}
 	return n
 }
+
+// Filtro por regla de iosRules: una línea ASCII solo corre la expresión de una regla si trae alguna de sus palabras
+// obligatorias (requiredWords: toda línea que la cumple trae al menos una, en cualquier caja). Las palabras salen de las
+// expresiones, no de una lista a mano. Una línea con bytes no ASCII corre todas: (?i) también pliega «ſ» y «K».
+// La línea se recorre una vez: cada palabra se busca por sus 3 primeros bytes y marca las reglas que la exigen.
+type reglaSet [(maxReglas + 63) / 64]uint64
+
+const maxReglas = 256
+
+type palabraReglas struct {
+	w      string
+	reglas []int
+}
+
+var (
+	reglaOnce    sync.Once
+	reglaPfx     map[string][]palabraReglas // por los 3 primeros bytes de la palabra
+	reglaSiempre reglaSet                   // reglas sin palabra obligatoria: corren siempre
+	sinIndice    bool                       // gancho de pruebas: sin el filtro, para compararlo con la cadena entera
+)
+
+func cargarReglas() {
+	reglaPfx = map[string][]palabraReglas{}
+	for i, r := range iosRules {
+		ws := requiredWords(r.re.String())
+		if len(ws) == 0 {
+			reglaSiempre[i/64] |= 1 << (i % 64)
+		}
+		for _, w := range ws {
+			k := w[:3]
+			found := false
+			for j := range reglaPfx[k] {
+				if reglaPfx[k][j].w == w {
+					reglaPfx[k][j].reglas = append(reglaPfx[k][j].reglas, i)
+					found = true
+				}
+			}
+			if !found {
+				reglaPfx[k] = append(reglaPfx[k], palabraReglas{w, []int{i}})
+			}
+		}
+	}
+}
+
+// reglasPosibles: las reglas que una línea en minúsculas (low) puede cumplir; ok = false si no hay filtro (todas).
+func reglasPosibles(line string) (set reglaSet, ok bool) {
+	if sinIndice || len(iosRules) > maxReglas {
+		return set, false
+	}
+	for i := 0; i < len(line); i++ {
+		if line[i] >= 0x80 {
+			return set, false
+		}
+	}
+	reglaOnce.Do(cargarReglas)
+	set = reglaSiempre
+	low := strings.ToLower(line)
+	for i := 0; i+3 <= len(low); i++ {
+		for _, pr := range reglaPfx[low[i:i+3]] {
+			if strings.HasPrefix(low[i:], pr.w) {
+				for _, k := range pr.reglas {
+					set[k/64] |= 1 << (k % 64)
+				}
+			}
+		}
+	}
+	return set, true
+}
+
+func (s *reglaSet) tiene(i int) bool { return s[i/64]&(1<<(i%64)) != 0 }
