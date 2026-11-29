@@ -27,6 +27,7 @@ const (
 	SkipTooBig     = "review.skip.too_big"
 	SkipZipLimit   = "review.skip.zip_limit"
 	SkipUnreadable = "review.skip.unreadable"
+	SkipLongLine   = "review.skip.long_line"
 )
 
 // Confianza de un hallazgo.
@@ -40,6 +41,7 @@ var (
 	MaxFileBytes   int64 = 256 << 20
 	MaxZipTotal    int64 = 2 << 30
 	MaxZipEntries        = 10000
+	MaxLineBytes         = 1 << 20 // una línea más larga salta el archivo
 	MaxZipRatio    int64 = 200
 	MaxRuleFinds         = 200
 	HeurPerGroup         = 5
@@ -268,6 +270,27 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+var errLongLine = errors.New("review: línea demasiado larga")
+
+// readLine lee una línea (con su \n) sin pasar de max bytes: no carga una línea gigante entera.
+func readLine(br *bufio.Reader, max int) (string, error) {
+	var buf []byte
+	for {
+		b, err := br.ReadSlice('\n')
+		if len(buf)+len(b) > max {
+			return "", errLongLine
+		}
+		if err == bufio.ErrBufferFull {
+			buf = append(buf, b...)
+			continue
+		}
+		if buf == nil {
+			return string(b), err
+		}
+		return string(append(buf, b...)), err
+	}
+}
+
 var markerRe = regexp.MustCompile(`<MASKED:([^>]*)>`)
 
 // scan revisa un flujo línea a línea. limit: bytes máximos; pasado el tope el archivo se salta con too_big.
@@ -284,11 +307,11 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	var rules []Finding
 	more := 0 // hallazgos por regla que pasan del tope: van en uno final «more» con su cuenta
 	for {
-		line, err := br.ReadString('\n')
+		line, err := readLine(br, MaxLineBytes)
 		if line != "" {
 			f.Lines++
-			if f.Lines%1024 == 0 && ctx.Err() != nil {
-				return File{}, ctx.Err()
+			if cerr := ctx.Err(); cerr != nil {
+				return File{}, cerr
 			}
 			for _, m := range markerRe.FindAllStringSubmatch(line, -1) {
 				f.Masked[m[1]]++
@@ -306,6 +329,9 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 		if err != nil {
 			if errors.Is(err, errTooBig) {
 				return File{SkippedCode: SkipTooBig}, nil
+			}
+			if errors.Is(err, errLongLine) {
+				return File{SkippedCode: SkipLongLine}, nil
 			}
 			if err != io.EOF {
 				return File{SkippedCode: SkipUnreadable}, err

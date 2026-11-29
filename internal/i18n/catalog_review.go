@@ -51,3 +51,11 @@ func init() {
 		"mctl.review.summary":       e("{files} archivos, {skipped} saltados, {lines} líneas; a la vista: {rule} por regla, {heur} por revisar", "{files} files, {skipped} skipped, {lines} lines; in the clear: {rule} by rule, {heur} to check", "files", "skipped", "lines", "rule", "heur"),
 	})
 }
+
+// Códigos de la revisión agregados después (revisión de la revisión).
+func init() {
+	e := func(es, en string, args ...string) entry { return entry{Es: es, En: en, Args: args} }
+	add(map[string]entry{
+		"review.skip.long_line": e("línea de más de 1 MiB: el archivo no se revisa", "line longer than 1 MiB: file not reviewed"),
+	})
+}

@@ -34,14 +34,34 @@ type heur struct{ groups map[string]*group }
 
 func newHeur() *heur { return &heur{groups: map[string]*group{}} }
 
-func (h *heur) add(rule string, line int64, c, n int) {
+// colHook cuenta los cálculos de columna en las pruebas; nil en producción.
+var colHook func()
+
+// colTr calcula columnas en runas de forma incremental: las posiciones que se piden van de menor a mayor, así que cada
+// byte de la línea se cuenta una sola vez aunque se pidan muchas columnas.
+type colTr struct {
+	s    string
+	b, r int
+}
+
+func (c *colTr) at(start int) int {
+	if colHook != nil {
+		colHook()
+	}
+	c.r += utf8.RuneCountInString(c.s[c.b:start])
+	c.b = start
+	return c.r + 1
+}
+
+// add anota el tramo s:e de la línea; la columna y el largo solo se calculan si cabe en el grupo.
+func (h *heur) add(rule string, line int64, tr *colTr, s, e int) {
 	g := h.groups[rule]
 	if g == nil {
 		g = &group{}
 		h.groups[rule] = g
 	}
 	if len(g.locs) < HeurPerGroup {
-		g.locs = append(g.locs, Finding{Line: line, Col: c, Length: n, Rule: rule, Confidence: ConfHeuristic})
+		g.locs = append(g.locs, Finding{Line: line, Col: tr.at(s), Length: utf8.RuneCountInString(tr.s[s:e]), Rule: rule, Confidence: ConfHeuristic})
 		return
 	}
 	g.missing++
@@ -78,6 +98,7 @@ func (h *heur) line(n int64, raw string, spans []mask.Span) {
 	for _, s := range spans { // lo que una regla ya reporta no se reporta dos veces
 		blank(b, s.Start, s.Start+s.Len)
 	}
+	tk, te := &colTr{s: raw}, &colTr{s: raw}
 	for _, m := range kwRe.FindAllSubmatchIndex(b, -1) {
 		s, e := -1, -1
 		for g := 1; g <= 3; g++ {
@@ -89,7 +110,7 @@ func (h *heur) line(n int64, raw string, spans []mask.Span) {
 		if len(v) < 4 || kwEmpty[strings.ToLower(v)] || strings.Trim(v, "*x•.-") == "" {
 			continue
 		}
-		h.add(RuleKeyword, n, col(raw, s), utf8.RuneCountInString(raw[s:e]))
+		h.add(RuleKeyword, n, tk, s, e)
 		blank(b, s, e)
 	}
 	for _, m := range tokRe.FindAllIndex(b, -1) {
@@ -97,7 +118,7 @@ func (h *heur) line(n int64, raw string, spans []mask.Span) {
 		if utf8.RuneCountInString(tok) < entropyMinLen || hexRe.MatchString(tok) || isPath(tok) || !mixed(tok) || entropy(tok) < entropyMinBits {
 			continue
 		}
-		h.add(RuleEntropy, n, col(raw, m[0]), utf8.RuneCountInString(tok))
+		h.add(RuleEntropy, n, te, m[0], m[1])
 	}
 }
 
