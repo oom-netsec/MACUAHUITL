@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ import (
 // opcionales) haría que el filtro no pudiera excluir nada por ella, y falla aquí para decidir a mano qué hacer.
 func TestFiltroPrevioConoceCadaRegla(t *testing.T) {
 	for _, r := range iosRules {
-		if len(requiredWords(r.re.String())) == 0 {
+		if len(requiredWords(r.re.String())) == 0 || len(palabrasPorRegla(r.re.String())) == 0 {
 			t.Errorf("la regla %q no aporta palabra obligatoria al filtro previo: %s", r.kind, r.re)
 		}
 	}
@@ -71,7 +72,59 @@ func TestFiltroPrevioDejaPasarVF(t *testing.T) {
 
 // El filtro por regla usa un conjunto fijo: si iosRules crece más allá, corre sin filtro (y esta prueba avisa).
 func TestFiltroPorReglaCabe(t *testing.T) {
-	if len(iosRules) > maxReglas {
-		t.Errorf("iosRules tiene %d reglas: subir maxReglas (%d)", len(iosRules), maxReglas)
+	if n := len(fuentesIndice()); n > maxReglas {
+		t.Errorf("el índice tiene %d expresiones: subir maxReglas (%d)", n, maxReglas)
+	}
+}
+
+// genericHead y quotedCmdLine pasan por el índice: con palabras obligatorias, y una línea sin ellas no las corre. Si una
+// dejara de tener palabras correría siempre (el filtro se apagaría en silencio): esta prueba lo avisa.
+func TestFiltroExtraTienePalabras(t *testing.T) {
+	for k, re := range indiceExtra {
+		if len(palabrasPorRegla(re.String())) == 0 {
+			t.Errorf("%s no aporta palabra obligatoria al índice: correría siempre", re)
+		}
+		if puedeExtra("interface GigabitEthernet1/0/1 is up, line protocol is up", k) {
+			t.Errorf("%s: el índice no la descarta en una línea sin sus palabras", re)
+		}
+	}
+	if !puedeExtra("username a password 7 0822455D0A16", extraGenerico) || !puedeExtra("% Invalid input detected at '^' marker.", extraCitaCmd) ||
+		!puedeExtra("ERROR: x", extraCitaCmd) || !puedeExtra("contraseña key 7 x", extraGenerico) {
+		t.Error("el índice descarta una línea que trae las palabras")
+	}
+}
+
+// Una expresión sin palabra obligatoria queda marcada para correr siempre.
+func TestIndiceSinPalabraCorreSiempre(t *testing.T) {
+	_, siempre := indexar([]*regexp.Regexp{regexp.MustCompile(`password`), regexp.MustCompile(`[0-9]+`)})
+	if siempre.tiene(0) || !siempre.tiene(1) {
+		t.Errorf("siempre = %b: debe marcar solo la expresión sin palabras", siempre[0])
+	}
+}
+
+// quoteTail y el corte de lo citado pasan por el índice con la entrada de quotedCmdLine: una cita sin palabras de
+// genericHead (community) sigue recibiendo su corte.
+func TestIndiceCitaSinPalabraGenerica(t *testing.T) {
+	orig := `ERROR: "snmp-server community Ab"cd RO" failed`
+	if quoteTail(orig, `ERROR: "snmp-server community <MASKED:snmp>"cd RO" failed`) == nil {
+		t.Error("quoteTail: el índice descarta una cita de comando")
+	}
+	in := `ERROR: 'snmp-server community Pub'lic RO' failed`
+	s1, _ := ApplyPlain("", in)
+	if got, want := CutText("", in, s1), `ERROR: 'snmp-server community <MASKED:secret>' failed`; got != want {
+		t.Errorf("CutText = %q, quiero %q", got, want)
+	}
+}
+
+// secretHint conserva todas las palabras de cada literal: la 2.ª pasada de LineS1 tapa también lo que maskCommand lee
+// sin regex («auth … priv …» citado), y la pista entraba por «auth» del literal de snmp-user-auth. Solo el índice por
+// regla toma una palabra por literal.
+func TestPistaConservaLasPalabrasDelLiteral(t *testing.T) {
+	if !secretHint(`"a  auth A priv B"`) {
+		t.Error("secretHint perdió la pista de «auth»")
+	}
+	in := `"a  auth A priv B"`
+	if got, _ := Apply("ios", in); got != `"a  auth <MASKED:secret>"` {
+		t.Errorf("Apply = %q, quiero el de main", got)
 	}
 }

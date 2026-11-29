@@ -1,6 +1,7 @@
 package mask_test
 
 import (
+	"fmt"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -85,7 +86,23 @@ func TestIndiceIgualQueSinIndice(t *testing.T) {
 			s1, _ := mask.ApplyPlain(p, in)
 			return mask.CutText(p, in, s1)
 		},
+		"LineS1": func(p, in string) string {
+			st := mask.Stream{Platform: p}
+			o, ok := st.LineS1(in)
+			return fmt.Sprint(o, ok)
+		},
+		"CutLine": func(p, in string) string {
+			st := mask.Stream{Platform: p}
+			s1, _ := st.LineS1(in)
+			return st.CutLine(in, s1)
+		},
+		"CutCommand": func(p, in string) string {
+			s1, _ := mask.Command(in)
+			o, vs := mask.CutCommand("", in, s1)
+			return fmt.Sprint(o, vs)
+		},
 	}
+	porPlataforma := map[string]bool{"Apply": true, "ApplyPlain": true, "CutText": true, "LineS1": true, "CutLine": true}
 	malos := 0
 	for nom, f := range vias {
 		for _, in := range ins {
@@ -98,8 +115,8 @@ func TestIndiceIgualQueSinIndice(t *testing.T) {
 						t.Errorf("%s (%s) %q:\n  sin índice %q\n  con índice %q", nom, p, in, a, b)
 					}
 				}
-				if nom != "Apply" && nom != "ApplyPlain" {
-					break // Typed, Prompted y Cmd no dependen de la plataforma
+				if !porPlataforma[nom] {
+					break // Typed, Prompted, Cmd y CutCommand no dependen de la plataforma
 				}
 			}
 		}

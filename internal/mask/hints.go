@@ -70,37 +70,48 @@ func secretHint(line string) bool {
 }
 
 // requiredWords: palabras (3 o más letras, dígitos o guiones, en minúsculas) tales que toda cadena que cumple expr trae al
-// menos una; nil si no se puede asegurar.
-func requiredWords(expr string) []string {
+// menos una; nil si no se puede asegurar. Da todas las palabras de cada literal: secretHint enciende la 2.ª pasada de
+// LineS1, que también tapa por maskCommand (palabras clave sin regex), y esas palabras de más son parte de su pista.
+func requiredWords(expr string) []string { return palabrasObligatorias(expr, false) }
+
+// palabrasPorRegla: como requiredWords, con una sola palabra por literal (la más larga; el literal trae todas): el índice
+// por regla decide solo si corre esa expresión.
+func palabrasPorRegla(expr string) []string { return palabrasObligatorias(expr, true) }
+
+func palabrasObligatorias(expr string, una bool) []string {
 	re, err := syntax.Parse(expr, syntax.Perl)
 	if err != nil {
 		return nil
 	}
-	return reqWords(re.Simplify())
+	return reqWords(re.Simplify(), una)
 }
 
-func reqWords(r *syntax.Regexp) []string {
+func reqWords(r *syntax.Regexp, una bool) []string {
 	switch r.Op {
 	case syntax.OpLiteral:
 		var out []string
 		for _, w := range strings.FieldsFunc(strings.ToLower(string(r.Rune)), func(c rune) bool {
 			return !(unicode.IsLetter(c) || unicode.IsDigit(c) || c == '-')
 		}) {
-			if len(w) >= 3 {
+			switch {
+			case len(w) < 3:
+			case !una:
 				out = append(out, w)
+			case out == nil || len(w) > len(out[0]):
+				out = []string{w}
 			}
 		}
 		return out
 	case syntax.OpCapture, syntax.OpPlus:
-		return reqWords(r.Sub[0])
+		return reqWords(r.Sub[0], una)
 	case syntax.OpRepeat:
 		if r.Min > 0 {
-			return reqWords(r.Sub[0])
+			return reqWords(r.Sub[0], una)
 		}
 	case syntax.OpConcat: // toda coincidencia trae lo de cada parte: basta lo de una, la más específica (palabras más largas)
 		var best []string
 		for _, s := range r.Sub {
-			if w := reqWords(s); len(w) > 0 && (best == nil || shortest(w) > shortest(best)) {
+			if w := reqWords(s, una); len(w) > 0 && (best == nil || shortest(w) > shortest(best)) {
 				best = w
 			}
 		}
@@ -108,7 +119,7 @@ func reqWords(r *syntax.Regexp) []string {
 	case syntax.OpAlternate: // trae lo de alguna rama: hace falta algo en todas
 		var out []string
 		for _, s := range r.Sub {
-			w := reqWords(s)
+			w := reqWords(s, una)
 			if len(w) == 0 {
 				return nil
 			}
@@ -147,32 +158,59 @@ var (
 	sinIndice    bool                       // gancho de pruebas: sin el filtro, para compararlo con la cadena entera
 )
 
-func cargarReglas() {
-	reglaPfx = map[string][]palabraReglas{}
-	for i, r := range iosRules {
-		ws := requiredWords(r.re.String())
+// indiceExtra: expresiones fuera de iosRules que pasan por el mismo índice, con número len(iosRules)+k.
+var indiceExtra = []*regexp.Regexp{genericHead, quotedCmdLine}
+
+const (
+	extraGenerico = iota // genericHead (maskGeneric)
+	extraCitaCmd         // quotedCmdLine (corte de lo citado y quoteTail)
+)
+
+// fuentesIndice: las expresiones del índice, en su orden (las de iosRules y después indiceExtra).
+func fuentesIndice() []*regexp.Regexp {
+	src := make([]*regexp.Regexp, 0, len(iosRules)+len(indiceExtra))
+	for _, r := range iosRules {
+		src = append(src, r.re)
+	}
+	return append(src, indiceExtra...)
+}
+
+func cargarReglas() { reglaPfx, reglaSiempre = indexar(fuentesIndice()) }
+
+// indexar: cada palabra obligatoria de cada expresión, por sus 3 primeros bytes; las que no tienen ninguna corren siempre.
+func indexar(src []*regexp.Regexp) (pfx map[string][]palabraReglas, siempre reglaSet) {
+	pfx = map[string][]palabraReglas{}
+	for i, re := range src {
+		ws := palabrasPorRegla(re.String())
 		if len(ws) == 0 {
-			reglaSiempre[i/64] |= 1 << (i % 64)
+			siempre[i/64] |= 1 << (i % 64)
 		}
 		for _, w := range ws {
 			k := w[:3]
 			found := false
-			for j := range reglaPfx[k] {
-				if reglaPfx[k][j].w == w {
-					reglaPfx[k][j].reglas = append(reglaPfx[k][j].reglas, i)
+			for j := range pfx[k] {
+				if pfx[k][j].w == w {
+					pfx[k][j].reglas = append(pfx[k][j].reglas, i)
 					found = true
 				}
 			}
 			if !found {
-				reglaPfx[k] = append(reglaPfx[k], palabraReglas{w, []int{i}})
+				pfx[k] = append(pfx[k], palabraReglas{w, []int{i}})
 			}
 		}
 	}
+	return pfx, siempre
+}
+
+// puedeExtra: la línea puede cumplir indiceExtra[k]; false solo si el índice la descarta.
+func puedeExtra(line string, k int) bool {
+	set, ok := reglasPosibles(line)
+	return !ok || set.tiene(len(iosRules)+k)
 }
 
 // reglasPosibles: las reglas que una línea en minúsculas (low) puede cumplir; ok = false si no hay filtro (todas).
 func reglasPosibles(line string) (set reglaSet, ok bool) {
-	if sinIndice || len(iosRules) > maxReglas {
+	if sinIndice || len(iosRules)+len(indiceExtra) > maxReglas {
 		return set, false
 	}
 	for i := 0; i < len(line); i++ {

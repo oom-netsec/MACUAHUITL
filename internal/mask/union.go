@@ -242,7 +242,7 @@ func lineSpansURL(line, platform string, url bool) (string, [][2]int) {
 		if url {
 			sp = append(sp, urlSpans(t)...) // la clave de una URL que S1 no ve (espacios, mayúsculas)
 		}
-		if quotedCmdLine.MatchString(t) { // M₂ solo actúa sobre comandos: las demás comillas de un show quedan como en la v0.6.5
+		if puedeExtra(t, extraCitaCmd) && quotedCmdLine.MatchString(t) { // M₂ solo actúa sobre comandos: las demás comillas de un show quedan como en la v0.6.5
 			sp = append(sp, quotedSpans(t)...)
 			sp = append(sp, quotedSpansQ(t, '\'')...)
 		}
@@ -395,7 +395,7 @@ func CutFrom(orig, s1 string, from int) string {
 // cita, el valor puede traer comillas propias («3des Zq1"Zq2»): las reglas paran en la primera y lo que sigue queda a la
 // vista. La cita termina en la última comilla de la línea: se tapa desde donde s1 empezó a cambiar hasta ahí.
 func quoteTail(orig, s1 string) [][2]int {
-	if !quotedCmdLine.MatchString(orig) {
+	if !puedeExtra(orig, extraCitaCmd) || !quotedCmdLine.MatchString(orig) {
 		return nil
 	}
 	f := strings.IndexByte(orig, '"')
