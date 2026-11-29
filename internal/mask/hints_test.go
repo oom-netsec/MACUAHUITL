@@ -68,3 +68,10 @@ func TestFiltroPrevioDejaPasarVF(t *testing.T) {
 		}
 	}
 }
+
+// El filtro por regla usa un conjunto fijo: si iosRules crece más allá, corre sin filtro (y esta prueba avisa).
+func TestFiltroPorReglaCabe(t *testing.T) {
+	if len(iosRules) > maxReglas {
+		t.Errorf("iosRules tiene %d reglas: subir maxReglas (%d)", len(iosRules), maxReglas)
+	}
+}
