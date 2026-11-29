@@ -304,11 +304,15 @@ var (
 )
 
 var (
-	keySyslog = regexp.MustCompile(`%[A-Z][A-Z0-9_]*-\d-`)                 // un mensaje de syslog («%SYS-5-CONFIG_I:»)
-	keyBegin  = regexp.MustCompile(`^\s*-----BEGIN\s.*PRIVATE\s+KEY-----`) // espacios dobles o tabuladores también
-	keyEnd    = regexp.MustCompile(`^\s*-----END\s.*PRIVATE\s+KEY-----`)
-	certChain = regexp.MustCompile(`^crypto pki certificate chain `)
-	keyBody   = regexp.MustCompile(`^(?:[A-Za-z0-9+/=]*|Proc-Type: .*|DEK-Info: .*)$`)
+	keySyslog = regexp.MustCompile(`%[A-Z][A-Z0-9_]*(?:-[A-Z][A-Z0-9_]*)?-\d-`) // syslog («%SYS-5-CONFIG_I:», XR «%MGBL-CONFIG-6-…»)
+	// Lo que va delante de la etiqueta: número de secuencia y marca de tiempo de IOS o ASA. Lo anterior a eso es otra cosa.
+	keyLogHead = regexp.MustCompile(`(?:\d+: )?(?:[*.]?[A-Z][a-z]{2} +\d+ (?:\d{4} )?\d\d:\d\d:\d\d(?:\.\d+)?(?: [A-Z]{2,5})?: )?$`)
+	keyLogTail = regexp.MustCompile(`[A-Za-z0-9+/=]{4,}[\s\p{Z}]*$`)        // \s de RE2 no conoce el NBSP
+	keyAside   = regexp.MustCompile(`^\s*\^\s*$|^% `)                       // el «^» y el «% Invalid input…» de IOS al pegar la llave fuera de lugar
+	keyBegin   = regexp.MustCompile(`^\s*-----BEGIN\s.*PRIVATE\s+KEY-----`) // espacios dobles o tabuladores también
+	keyEnd     = regexp.MustCompile(`^\s*-----END\s.*PRIVATE\s+KEY-----`)
+	certChain  = regexp.MustCompile(`^crypto pki certificate chain `)
+	keyBody    = regexp.MustCompile(`^(?:[A-Za-z0-9+/=]*|Proc-Type: .*|DEK-Info: .*)$`)
 )
 
 func blockOf(line string) string {
@@ -501,8 +505,20 @@ func (s *Stream) line1(raw string) (out string, ok bool) {
 		if t := strings.TrimSpace(line); keyBody.MatchString(t) || strings.HasPrefix(t, ">") {
 			return "", false
 		}
-		if keySyslog.MatchString(line) {
-			break // un syslog asíncrono parte la llave pegada: se procesa como siempre y la llave sigue abierta
+		if keyAside.MatchString(line) {
+			break // se procesa como siempre y la llave sigue abierta
+		}
+		if ts := keySyslog.FindAllStringIndex(line, -1); ts != nil {
+			// Un syslog asíncrono parte la llave pegada (la llave sigue abierta) y, si llegó sin salto, trae pegado un tramo
+			// del cuerpo: delante de su marca de tiempo o al final del mensaje. Se tapan los dos; el syslog se procesa como siempre.
+			// shortcut: quedan a la vista hasta 3 caracteres pegados tras un signo, o dígitos que se confunden con la secuencia.
+			t := ts[len(ts)-1] // con dos syslogs en la línea, lo pegado entre ellos queda delante del último
+			head, msg := line[:t[0]], line[t[0]:]
+			if h := keyLogHead.FindStringIndex(head); h[0] > 0 {
+				head = "<MASKED:private-key>" + head[h[0]:]
+			}
+			line = head + keyLogTail.ReplaceAllString(msg, "<MASKED:private-key>")
+			break
 		}
 		s.skip = "" // llave sin END: lo que no es cuerpo PEM sigue su camino, no se descarta el resto
 	case "chain":
