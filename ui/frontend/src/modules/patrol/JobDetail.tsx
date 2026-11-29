@@ -3,6 +3,7 @@ import type { ArmResult, CoreAPI, Job, JobPhase, LoginResult } from "../../lib/c
 import { Check, ConfirmButton, Notice, errorText } from "../../components/Field";
 import { Badge, EmptyState, Section } from "../../components/Page";
 import { CopyButton } from "../../components/Data";
+import { useNav } from "../../app/activity";
 import { useT } from "../../lib/i18n";
 import type { Key } from "../../lib/i18n/es";
 import { DeviceGrid, type EarlyEvents, type Row } from "./DeviceGrid";
@@ -16,6 +17,7 @@ import { devicesText, activeMs, clock, elapsed, when } from "./format";
 // Detalle de un trabajo: cifras, línea de fases, Login Test y armado, y la grilla en vivo.
 export function JobDetail({ core, job, phases, onChanged, onRemoved, subscribe }: { core: CoreAPI; job: Job; phases: JobPhase[]; onChanged: () => void; onRemoved: () => void; subscribe: (ids: string[], force?: boolean) => Promise<void> }) {
   const t = useT();
+  const go = useNav();
   const stateLabel = useStateLabel();
   const [login, setLogin] = useState<LoginResult[]>([]);
   // trusted: equipos (target del Login Test) cuya huella el ingeniero confirmó; la huella viaja atada a su equipo.
@@ -177,6 +179,7 @@ export function JobDetail({ core, job, phases, onChanged, onRemoved, subscribe }
       {!live && !showLogin && job.outputDir && (
         <Section title={t("patrol.package.title")} description={t("patrol.package.desc")}>
           <p><code className="mono">{job.outputDir}</code> <CopyButton value={job.outputDir} label={t("patrol.package.copy")} /></p>
+          <p><button type="button" className="sm" onClick={() => go("review", job.outputDir, "review-path")}>{t("review.openPatrol")}</button></p>
         </Section>
       )}
 

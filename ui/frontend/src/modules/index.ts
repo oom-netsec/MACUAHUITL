@@ -67,4 +67,5 @@ export const modules: ModuleDef[] = [
   { id: "scripts", label: "nav.scripts", group: "utils", tabs: scriptsTabs, view: lazyView(() => import("./scripts/ScriptsView"), "ScriptsView") },
   { id: "settings", label: "nav.settings", icon: "settings", bottom: true, view: lazyView(() => import("./settings/SettingsView"), "SettingsView") },
   { id: "hosts", label: "nav.hosts", group: "access", view: lazyView(() => import("./inventory/HostsView"), "HostsView") },
+  { id: "review", label: "nav.review", group: "analysis", view: lazyView(() => import("./review/ReviewView"), "ReviewView") },
 ];
