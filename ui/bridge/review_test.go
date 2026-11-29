@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	v1 "github.com/oom-netsec/MACUAHUITL/gen/macuahuitl/v1"
 	"github.com/oom-netsec/MACUAHUITL/internal/ipc"
 	"github.com/oom-netsec/MACUAHUITL/internal/ipc/ipctest"
@@ -16,6 +19,10 @@ type fakeReview struct {
 }
 
 func (fakeReview) Review(r *v1.ReviewRequest, st v1.ReviewService_ReviewServer) error {
+	if r.Path == "/mala" { // error de uso: como el núcleo, antes de los encabezados
+		return status.Error(codes.InvalidArgument, "la ruta a revisar no existe")
+	}
+	st.SendHeader(nil) // el núcleo los manda tras validar la ruta
 	st.Send(&v1.ReviewResponse{Event: &v1.ReviewResponse_File{File: &v1.ReviewFile{Name: "R1/show_run.txt", Lines: 3, Masked: map[string]int64{"snmp-community": 1},
 		Findings: []*v1.ReviewFinding{{Line: 2, Col: 17, Length: 30, Rule: "enable-secret", RuleText: "contraseña de enable a la vista", Confidence: "rule"}}}}})
 	if r.Path == "/cuelga" {
@@ -37,6 +44,10 @@ func TestReviewBridge(t *testing.T) {
 	rec := &recorder{}
 	b := New(func() (*ipc.ClientConn, error) { return ipc.DialPath(sock) }, rec.emit)
 	Start(ctx, b)
+	// Un error de uso rechaza la promesa (no llega como review:done con un runId que la UI ya tomó por iniciado).
+	if _, err := b.ReviewStart("/mala", ""); err == nil || !strings.Contains(err.Error(), "no existe") {
+		t.Fatalf("error de uso: %v", err)
+	}
 	id, err := b.ReviewStart("/ok", "")
 	if err != nil {
 		t.Fatal(err)

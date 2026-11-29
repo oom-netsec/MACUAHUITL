@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"io"
+	"time"
 
 	v1 "github.com/oom-netsec/MACUAHUITL/gen/macuahuitl/v1"
 )
@@ -32,6 +33,22 @@ func (b *Bridge) ReviewStart(path, platform string) (string, error) {
 	}
 	id, ctx, cancel := b.next()
 	st, err := v1.NewReviewServiceClient(c).Review(ctx, &v1.ReviewRequest{Path: path, Platform: platform})
+	if err == nil {
+		// El núcleo manda los encabezados tras validar la ruta; un error de uso (not_found, not_absolute…) llega sin ellos,
+		// en el primer Recv: así rechaza la promesa con su reason_code en vez de salir como review:done (como open, bridge.go).
+		hc := make(chan error, 1)
+		go func() {
+			md, herr := st.Header()
+			if herr == nil && md == nil {
+				_, herr = st.Recv()
+			}
+			hc <- herr
+		}()
+		select {
+		case err = <-hc:
+		case <-time.After(headerWait):
+		}
+	}
 	if err != nil {
 		b.finish(id, cancel)
 		return "", wrapErr(err)

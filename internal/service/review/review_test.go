@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/prototext"
 
@@ -29,9 +30,11 @@ type fakeStream struct {
 	out    []*v1.ReviewResponse
 	onSend func(n int)
 	fail   error
+	header bool // SendHeader: la revisión empezó (la ruta era válida)
 }
 
-func (f *fakeStream) Context() context.Context { return f.ctx }
+func (f *fakeStream) Context() context.Context     { return f.ctx }
+func (f *fakeStream) SendHeader(metadata.MD) error { f.header = true; return nil }
 func (f *fakeStream) Send(r *v1.ReviewResponse) error {
 	if f.fail != nil {
 		return f.fail
@@ -152,5 +155,21 @@ func TestErrorDeEnvioSeDevuelve(t *testing.T) {
 	err := (&svc{d: servicetest.New(t)}).Review(&v1.ReviewRequest{Path: carpeta(t)}, st)
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("%v", err)
+	}
+}
+
+// Los encabezados salen solo con una ruta válida, antes del primer archivo: el puente los espera para rechazar un error
+// de uso en vez de darlo por iniciado.
+func TestEncabezadosSoloConRutaValida(t *testing.T) {
+	s := &svc{d: servicetest.New(t)}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hostname R1\n"), 0o600)
+	ok := &fakeStream{ctx: context.Background()}
+	if err := s.Review(&v1.ReviewRequest{Path: dir}, ok); err != nil || !ok.header {
+		t.Fatalf("ruta válida: err=%v header=%v", err, ok.header)
+	}
+	mala := &fakeStream{ctx: context.Background()}
+	if err := s.Review(&v1.ReviewRequest{Path: filepath.Join(dir, "no-existe")}, mala); err == nil || mala.header {
+		t.Fatalf("ruta inválida: err=%v header=%v", err, mala.header)
 	}
 }

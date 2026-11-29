@@ -37,6 +37,10 @@ func (s *svc) Review(r *v1.ReviewRequest, st v1.ReviewService_ReviewServer) erro
 	if code := checkRoot(&p); code != "" {
 		return service.Err(ctx, codes.InvalidArgument, code, nil)
 	}
+	// La ruta es válida: los encabezados le dicen al puente que la revisión empezó (un error de uso llega sin ellos).
+	if err := st.SendHeader(nil); err != nil {
+		return nil // el cliente ya cerró
+	}
 	var sendErr error
 	sum, err := rv.Run(ctx, p, r.Platform, func(f rv.File) {
 		if sendErr != nil {
