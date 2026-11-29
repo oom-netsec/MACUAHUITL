@@ -228,7 +228,10 @@ func quotedSpansQ(line string, q byte) (spans [][2]int) {
 
 // lineSpans: el texto original de una línea de salida (con las comillas escapadas como las deja Stream.quoted) y los
 // tramos de comando que contiene.
-func lineSpans(line, platform string) (string, [][2]int) {
+func lineSpans(line, platform string) (string, [][2]int) { return lineSpansURL(line, platform, true) }
+
+// lineSpansURL es lineSpans con o sin la clave de las URLs (urlSpans).
+func lineSpansURL(line, platform string, url bool) (string, [][2]int) {
 	if strings.Contains(line, `\"`) {
 		line = unescapeQuotes(line)
 	}
@@ -236,6 +239,9 @@ func lineSpans(line, platform string) (string, [][2]int) {
 	// como parte del token, así que un valor puede llevarlo adentro. Se juntan; el corte es sobre el original.
 	spansOf := func(t string) [][2]int {
 		sp := loggedSpans(t, platform)
+		if url {
+			sp = append(sp, urlSpans(t)...) // la clave de una URL que S1 no ve (espacios, mayúsculas)
+		}
 		if quotedCmdLine.MatchString(t) { // M₂ solo actúa sobre comandos: las demás comillas de un show quedan como en la v0.6.5
 			sp = append(sp, quotedSpans(t)...)
 			sp = append(sp, quotedSpansQ(t, '\'')...)
@@ -333,6 +339,20 @@ func CutCommandV(block, orig, s1 string) (string, []SecretValue) {
 		uniq = append(uniq, v)
 	}
 	return out, uniq
+}
+
+// CutURL suma sobre s1 (lo que quedó de orig) la clave de las URLs que S1 no ve. Es para quien compone su propio corte
+// (la terminal, con Stream.SinURL) y la suma al final, sobre lo que graba: así no cambia nada de lo que decide.
+func CutURL(orig, s1 string) string {
+	if strings.Contains(orig, `\"`) {
+		orig = unescapeQuotes(orig)
+	}
+	sp := urlSpans(orig) // el recorrido solo trata como especiales bytes ASCII: no hace falta la copia sin espacios Unicode
+	if len(sp) == 0 {
+		return s1
+	}
+	out, _ := cut(orig, s1, sp)
+	return out
 }
 
 // CutText es el corte para un texto de log (varias líneas ya unidas en una): s1 es la salida de la cadena de reglas
