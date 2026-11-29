@@ -3221,8 +3221,7 @@ export const es = {
   "review.badge.heur": "revisar",
   "review.finding": "{line}:{col} · {n} caracteres · {text}",
   "review.more.rule": "y {n} más a la vista",
-  "review.more.heur": "y {n} más para revisar",
-  "review.copyLoc": "Copiar ubicación",
+  "review.more.heur": "y {n} más para revisar · {rule}",
   "review.showClean": "Mostrar los {n} limpios",
   "review.hideClean": "Ocultar los limpios",
   "review.openPatrol": "Revisar antes de mandar a TAC",
@@ -3230,6 +3229,11 @@ export const es = {
   "review.err.not_found": "La ruta no existe.",
   "review.err.not_regular": "No es una carpeta ni un archivo normal (¿tubería o dispositivo?).",
   "review.err.unreadable": "No se puede leer: falta permiso en la carpeta o el archivo.",
+  "review.state.ok": "revisado",
+  "review.busy": "Hay otra revisión en curso; cancélala para revisar {path}.",
+  "review.sum.noneSoFar": "En lo revisado hasta ahí: nada a la vista",
+  "review.sum.other": "marcadores no reconocidos {n}",
+  "review.locLabel": "ubicación {loc}",
 };
 
 export type Key = keyof typeof es;

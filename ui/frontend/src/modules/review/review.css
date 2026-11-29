@@ -1,0 +1,3 @@
+/* Revisión pre-TAC: hallazgos de un archivo, uno por línea, sin viñetas. */
+.review-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1, 4px); }
+.review-findings .loc { font-family: var(--font-mono, ui-monospace, monospace); }

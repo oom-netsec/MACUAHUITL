@@ -1,10 +1,11 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ReviewView } from "./ReviewView";
 import { fakeCore } from "../../lib/fake";
 import { CoreContext, NavContext } from "../../app/activity";
 import type { ReviewFile, ReviewFinding } from "./api";
 import { modules } from "../index";
+import { aliases } from "../aliases";
 
 const rule = (line: number, o: Partial<ReviewFinding> = {}): ReviewFinding => ({ line, col: 5, length: 12, rule: "enable-secret", ruleText: "enable secret sin tapar", confidence: "rule", ...o });
 const heur = (line: number, o: Partial<ReviewFinding> = {}): ReviewFinding => ({ line, col: 3, length: 40, rule: "entropy", ruleText: "cadena de alta entropía", confidence: "heuristic", ...o });
@@ -57,10 +58,12 @@ test("orden: regla, heurística, saltados y limpios al final; dentro de cada gru
     file("regla1.txt", { findings: [rule(2)] }),
     file("heur2.txt", { findings: [heur(4)] }),
     file("regla2.txt", { findings: [rule(9)] }),
-    file("limpio2.txt"));
-  expect(names()).toEqual(["regla1.txt", "regla2.txt", "heur1.txt", "heur2.txt", "salto.bin"]);
+    file("limpio2.txt"),
+    file("salto-regla.zip", { skipped: "límite", skippedCode: "review.skip.zip_limit", findings: [rule(3)] }),
+    file("heur0.txt", { findings: [heur(0, { length: 9 })] }));
+  expect(names()).toEqual(["regla1.txt", "regla2.txt", "salto-regla.zip", "heur1.txt", "heur2.txt", "heur0.txt", "salto.bin"]);
   await userEvent.click(screen.getByRole("button", { name: "Mostrar los 2 limpios" }));
-  expect(names()).toEqual(["regla1.txt", "regla2.txt", "heur1.txt", "heur2.txt", "salto.bin", "limpio1.txt", "limpio2.txt"]);
+  expect(names()).toEqual(["regla1.txt", "regla2.txt", "salto-regla.zip", "heur1.txt", "heur2.txt", "heur0.txt", "salto.bin", "limpio1.txt", "limpio2.txt"]);
 });
 
 test("al expandir una fila salen sus hallazgos con insignia, «y N más» y copiar ubicación", async () => {
@@ -72,22 +75,22 @@ test("al expandir una fila salen sus hallazgos con insignia, «y N más» y copi
   expect(screen.getByText("12:9 · 33 caracteres · cadena de alta entropía")).toBeInTheDocument();
   expect(screen.getAllByText("a la vista").length).toBeGreaterThan(0);
   expect(screen.getAllByText("revisar").length).toBeGreaterThan(0);
-  expect(screen.getByText("y 37 más para revisar")).toBeInTheDocument();
+  expect(screen.getByText("y 37 más para revisar · entropy")).toBeInTheDocument();
   expect(screen.getByText("y 4 más a la vista")).toBeInTheDocument();
-  await userEvent.click(screen.getAllByRole("button", { name: "Copiar ubicación" })[0]);
+  await userEvent.click(screen.getByRole("button", { name: "Copiar ubicación 7:5" }));
   expect(copyText).toHaveBeenCalledWith("show_run.txt:7:5");
 });
 
 test("el resumen avisa en peligro, en aviso o en éxito", async () => {
-  let core = await start(setup());
+  const core = await start(setup());
   await emit(core, { kind: "summary", runId: "r1", files: 3, skipped: 1, lines: 300, masked: { "enable-secret": 2 }, findingsRule: 2, findingsHeuristic: 5 }, { kind: "done", runId: "r1" });
   expect(screen.getByRole("alert")).toHaveTextContent("2 a la vista: la regla de hoy lo taparía");
   expect(screen.getByText("enable-secret 2")).toBeInTheDocument();
   expect(screen.getByText("3 archivos")).toBeInTheDocument();
 });
 
-test("solo heurísticos: aviso; nada: éxito", async () => {
-  let core = await start(setup());
+test("solo heurísticos: aviso", async () => {
+  const core = await start(setup());
   await emit(core, { kind: "summary", runId: "r1", files: 1, skipped: 0, lines: 5, masked: {}, findingsRule: 0, findingsHeuristic: 5 }, { kind: "done", runId: "r1" });
   expect(screen.getByRole("status")).toHaveTextContent("5 para revisar (no son fugas seguras)");
 });
@@ -120,4 +123,85 @@ test("cancelar llama a reviewCancel; la cancelada conserva lo parcial y suma el 
 
 test("la vista se anuncia en Análisis con su alias", () => {
   expect(modules.find((m) => m.id === "review")).toMatchObject({ label: "nav.review", group: "analysis" });
+  expect(aliases.review).toContain("tac");
+});
+
+const emptyDone = { kind: "done" as const, runId: "r1" };
+
+test("cancelada o con error y sin hallazgos nunca da el aviso verde, solo uno informativo", async () => {
+  let core = await start(setup());
+  await emit(core, file("limpio.txt"));
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  await emit(core, emptyDone);
+  expect(screen.getByText("En lo revisado hasta ahí: nada a la vista")).toBeInTheDocument();
+  expect(screen.queryByText("Nada a la vista")).toBeNull();
+});
+
+test("con error y sin hallazgos tampoco hay aviso verde", async () => {
+  const core = await start(setup());
+  await emit(core, file("limpio.txt"), { ...emptyDone, error: "se cortó" });
+  expect(screen.getByText("En lo revisado hasta ahí: nada a la vista")).toBeInTheDocument();
+  expect(screen.queryByText("Nada a la vista")).toBeNull();
+});
+
+test("un error de uso que llega por review:done se trata como error de inicio", async () => {
+  const core = await start(setup());
+  await emit(core, file("a.txt", { findings: [rule(1)] }), { ...emptyDone, error: "no existe", errorInfo: { code: "InvalidArgument", reason: "review.err.not_found", metadata: {} } });
+  expect(screen.getByRole("alert")).toHaveTextContent("La ruta no existe.");
+  expect(screen.queryByText(/Revisión incompleta/)).toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByText(/Resumen/)).toBeNull();
+});
+
+test("una ruta de Patrol con una revisión en curso no arranca otra ni cambia el campo, y avisa", async () => {
+  const core = fakeCore();
+  const go = vi.fn();
+  const view = (inbox: Record<string, { data: string; n: number }>) => (
+    <CoreContext.Provider value={core}><NavContext.Provider value={{ go, inbox }}><ReviewView core={core} /></NavContext.Provider></CoreContext.Provider>
+  );
+  const { rerender } = render(view({ "review-path": { data: "/ev/uno", n: 1 } }));
+  await act(async () => {});
+  expect(core.reviewStart).toHaveBeenCalledWith("/ev/uno", "");
+  rerender(view({ "review-path": { data: "/ev/dos", n: 2 } }));
+  await act(async () => {});
+  expect(core.reviewStart).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Ruta a revisar")).toHaveValue("/ev/uno");
+  expect(screen.getByText("Hay otra revisión en curso; cancélala para revisar /ev/dos.")).toBeInTheDocument();
+  await emit(core, { kind: "summary", runId: "r1", files: 0, skipped: 0, lines: 0, masked: {}, findingsRule: 0, findingsHeuristic: 0 }, emptyDone);
+  expect(screen.getByText("Resumen · /ev/uno")).toBeInTheDocument();
+});
+
+test("cancelar antes de que reviewStart responda cancela al conocer el id y queda como cancelada", async () => {
+  let resolve!: (id: string) => void;
+  const core = setup({ reviewStart: vi.fn(() => new Promise<string>((r) => { resolve = r; })) });
+  await start(core);
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(core.reviewCancel).not.toHaveBeenCalled();
+  await act(async () => { resolve("r1"); });
+  expect(core.reviewCancel).toHaveBeenCalledWith("r1");
+  await emit(core, emptyDone);
+  expect(screen.getByText(/Revisión cancelada/)).toBeInTheDocument();
+});
+
+test("los eventos que llegan antes de que reviewStart responda se reproducen y los de otro runId se descartan", async () => {
+  let resolve!: (id: string) => void;
+  const core = setup({ reviewStart: vi.fn(() => new Promise<string>((r) => { resolve = r; })) });
+  await start(core);
+  await act(async () => { core.emitReview(file("temprano.txt", { findings: [rule(1)] })); core.emitReview(file("ajeno.txt", { runId: "otra", findings: [rule(1)] })); });
+  await act(async () => { resolve("r1"); });
+  await frames();
+  expect(names()).toEqual(["temprano.txt"]);
+});
+
+test("el marcador «other» se muestra como marcadores no reconocidos", async () => {
+  const core = await start(setup());
+  await emit(core, { kind: "summary", runId: "r1", files: 1, skipped: 0, lines: 5, masked: { other: 3 }, findingsRule: 0, findingsHeuristic: 0 }, emptyDone);
+  expect(screen.getByText("marcadores no reconocidos 3")).toBeInTheDocument();
+});
+
+test("al desmontar con una revisión viva se cancela", async () => {
+  const core = setup();
+  await start(core);
+  cleanup();
+  expect(core.reviewCancel).toHaveBeenCalledWith("r1");
 });
