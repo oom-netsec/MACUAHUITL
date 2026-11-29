@@ -282,6 +282,7 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	st := mask.Stream{Platform: platform}
 	h := newHeur()
 	var rules []Finding
+	more := 0 // hallazgos por regla que pasan del tope: van en uno final «more» con su cuenta
 	for {
 		line, err := br.ReadString('\n')
 		if line != "" {
@@ -296,6 +297,8 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 			for _, s := range spans {
 				if len(rules) < MaxRuleFinds {
 					rules = append(rules, Finding{Line: f.Lines, Col: col(line, s.Start), Length: utf8.RuneCountInString(line[s.Start : s.Start+s.Len]), Rule: s.Kind, Confidence: ConfRule})
+				} else {
+					more++
 				}
 			}
 			h.line(f.Lines, line, spans)
@@ -312,6 +315,9 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	}
 	if len(f.Masked) == 0 {
 		f.Masked = nil
+	}
+	if more > 0 {
+		rules = append(rules, Finding{Rule: "more", Confidence: ConfRule, Length: more})
 	}
 	f.Findings = append(rules, h.out()...)
 	return f, nil

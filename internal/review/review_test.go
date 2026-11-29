@@ -256,3 +256,29 @@ func TestNombreSaneado(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Más de 200 hallazgos por regla en un archivo: salen los primeros 200 y uno final «more» con la cuenta de los que
+// faltan, como dice el contrato (no se pierden sin aviso).
+func TestMasDe200HallazgosPorRegla(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 250; i++ {
+		b.WriteString("enable secret 5 $1$abcd$Zq7secretoNoVisible\n")
+	}
+	f, err := scan(context.Background(), strings.NewReader(b.String()), "ios", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reglas int
+	var more *Finding
+	for i, x := range f.Findings {
+		switch {
+		case x.Rule == "more":
+			more = &f.Findings[i]
+		case x.Confidence == ConfRule:
+			reglas++
+		}
+	}
+	if reglas != MaxRuleFinds || more == nil || more.Length != 50 || more.Line != 0 || more.Confidence != ConfRule {
+		t.Fatalf("reglas=%d more=%+v", reglas, more)
+	}
+}

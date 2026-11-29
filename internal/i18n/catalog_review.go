@@ -28,6 +28,7 @@ func init() {
 		"review.rule.bgp-password":   e("contraseña de un vecino BGP a la vista", "BGP neighbor password in the clear"),
 		"review.rule.url-password":   e("contraseña dentro de una URL a la vista", "password inside a URL in the clear"),
 		"review.rule.token":          e("token a la vista", "token in the clear"),
+		"review.rule.more":           e("más valores a la vista por regla en este archivo (la cuenta va en el largo)", "more visible values by rule in this file (the count is in the length)"),
 		"review.rule.entropy":        e("texto largo con aspecto de llave o token: revísalo", "long text that looks like a key or token: check it"),
 		"review.rule.keyword":        e("valor junto a key, secret, password o token en un formato que mask no conoce: revísalo", "value next to key, secret, password or token in a format mask does not know: check it"),
 	})
