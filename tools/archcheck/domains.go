@@ -34,6 +34,7 @@ var Domains = []string{
 	"internal/metrics",
 	"internal/devices",
 	"internal/scripts",
+	"internal/review",
 }
 
 // Shared es lo que un dominio puede importar de otro dominio: parsers y
