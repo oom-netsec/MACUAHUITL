@@ -30,10 +30,12 @@ sudo curl -fsSLo /etc/yum.repos.d/macuahuitl.repo https://oom-netsec.github.io/M
 sudo dnf install macuahuitl
 ```
 
-apt:
+apt (la llave armada va directo en `Signed-By`; no hace falta gpg):
 
 ```sh
-curl -fsSL https://oom-netsec.github.io/MACUAHUITL/macuahuitl.asc | sudo gpg --dearmor -o /usr/share/keyrings/macuahuitl.gpg
+sudo apt install -y curl ca-certificates
+sudo curl -fsSLo /usr/share/keyrings/macuahuitl.asc https://oom-netsec.github.io/MACUAHUITL/macuahuitl.asc
+sudo chmod 644 /usr/share/keyrings/macuahuitl.asc
 sudo curl -fsSLo /etc/apt/sources.list.d/macuahuitl.sources https://oom-netsec.github.io/MACUAHUITL/macuahuitl.sources
 sudo apt update && sudo apt install macuahuitl
 ```
@@ -43,7 +45,9 @@ Los `.rpm` y `.deb` sueltos siguen en cada release de GitHub para quien no quier
 ## La llave (dueño)
 
 Se genera una vez con `tools/packaging/repo-key.sh`, en la máquina del dueño y con el entorno de Actions `repo` ya creado
-(aprobación manual, solo tags `v*`). El script sube la privada al secreto `REPO_SIGNING_KEY` de ese entorno por tubería
-(nunca toca disco fuera de un temporal que borra), deja la pública en `deploy/repo/macuahuitl.asc` y el certificado de
-revocación en el `HOME`, para guardarlo fuera de la máquina. Rotación: una llave nueva con el mismo script, publicada
-junto a la vieja durante un release.
+(aprobación manual, solo tags `v*`; el script lo comprueba). Es RSA 4096, solo firma y sin caducidad: una llave vencida
+rompería `apt update` y `dnf` a quien ya instaló. El script sube la privada al secreto `REPO_SIGNING_KEY` de ese entorno
+por tubería (nunca toca disco fuera de un temporal que borra), deja la pública en `deploy/repo/macuahuitl.asc` y el
+certificado de revocación en el `HOME`, para guardarlo fuera de la máquina (para usarlo: quitar el «:» delante de
+`-----BEGIN` y `gpg --import`). Si la llave se filtra, se publica la revocación y se genera otra con el mismo script; la
+pública nueva se agrega a `macuahuitl.asc` sin quitar la anterior.

@@ -21,15 +21,18 @@ MACUAHUITL.
 
 - **Nueva y exclusiva del repo.** Nunca se usa, se lee ni se copia `~/.config/macuahuitl-firma` (la de los .mpack). La
   llave del repo no firma .mpack, y la de los .mpack no firma paquetes.
-- **Tipo:** OpenPGP RSA 4096, con caducidad de 2 años. No Ed25519: el rpm de RHEL 8 (4.14) no verifica firmas EdDSA, y
-  RSA lo verifican todos los dnf y apt soportados.
+- **Tipo:** OpenPGP RSA 4096, solo firma (sin subllaves) y **sin caducidad** (decisión de Release, 2026-11-28). No
+  Ed25519: el rpm de RHEL 8 (4.14) no verifica firmas EdDSA, y RSA lo verifican todos los dnf y apt soportados. Sin
+  caducidad porque una llave vencida rompe `apt update` (EXPKEYSIG) y dnf a todos los que ya instalaron, haya o no
+  release nuevo, y la rotación no les llega: bajaron el `.repo`, el `.sources` y la llave una sola vez.
 - **Generación:** la hace el dueño, una sola vez, con `tools/packaging/repo-key.sh`, que este plan agrega. El script:
   - crea un `GNUPGHOME` temporal (`mktemp -d`, 0700);
-  - genera la llave con `gpg --batch --quick-gen-key "MACUAHUITL repo <190461823+oom-netsec@users.noreply.github.com>" rsa4096 sign 2y`;
+  - genera la llave con `gpg --batch --quick-gen-key "MACUAHUITL repo <190461823+oom-netsec@users.noreply.github.com>" rsa4096 sign never`;
   - exporta la pública armada a `deploy/repo/macuahuitl.asc`, que se sube al repo, e imprime la huella;
   - manda la privada armada directo a `gh secret set REPO_SIGNING_KEY --env repo`, por tubería: nunca toca disco fuera
     del temporal ni se imprime;
-  - genera el certificado de revocación (`gpg --gen-revoke`, sin pedir nada al dueño). Lo deja en
+  - guarda el certificado de revocación que gpg genera solo al crear la llave (`openpgp-revocs.d`, sin pedir nada al
+    dueño; trae un «:» delante del BEGIN que se quita antes de importarlo). Lo deja en
     `~/macuahuitl-repo-revocacion-<huella>.asc` (0600) y al terminar dice, en una línea que no se puede pasar por alto,
     qué archivo es y que se mueve fuera de la máquina (USB o papel) y se borra de ahí. Sin ese paso el script no da por
     terminada la generación;
@@ -38,12 +41,15 @@ MACUAHUITL.
   Ninguna sesión de Claude corre el script ni ve la llave privada.
 - **Dónde vive:** el secreto `REPO_SIGNING_KEY` vive en el entorno de Actions `repo`. Ese entorno exige aprobación
   manual (Release o el dueño) y solo acepta tags `v*`. Así un workflow de PR nunca la ve.
-- **Rotación:**
-  - Un mes antes de caducar, o ya si hay sospecha de fuga, se genera la nueva con el mismo script y se publica junto a la
-    vieja: el `.repo` y el `.sources` listan las dos.
-  - Se firma con la nueva desde el siguiente release.
-  - La vieja se quita del `.repo` un release después.
-  - Si hubo fuga, se publica la revocación y se avisa en el release.
+- **Comprobaciones del script antes de generar nada:** sesión de `gh`, que el entorno `repo` exista, exija aprobación
+  manual (required reviewers) y esté limitado a tags `v*`; que ninguna ruta (destino, HOME, GNUPGHOME, TMPDIR, aunque
+  se llegue por un enlace) sea `macuahuitl-firma`. La pública se escribe solo después de subir la privada.
+- **Si hay fuga:** se publica la revocación (el certificado guardado fuera de línea), se genera otra llave con el mismo
+  script y su pública se agrega a `macuahuitl.asc` sin quitar la anterior; el aviso va en el release.
+- **Trabajo futuro (opción B, no ahora):** rotación que llegue sola a quien ya instaló: que el `.deb` y el `.rpm`
+  instalen la llave del repo (`/usr/share/keyrings/macuahuitl.asc`, y el `.asc` de `gpgkey` con las dos llaves durante
+  la transición), y una prueba de CI que avise antes de cualquier vencimiento. Solo tiene sentido si algún día se
+  vuelve a una llave con caducidad.
 
 ## Qué se firma
 
@@ -52,13 +58,31 @@ MACUAHUITL.
   - el `repodata/repomd.xml`, con firma separada `repomd.xml.asc` (`repo_gpgcheck=1`).
 - **apt:** el `Release` del repo, como `InRelease` (clearsign) y `Release.gpg`. El `.deb` no se firma: apt confía en los
   hashes del `Release` firmado.
-- **Orden dentro de `release.yml`:** el `.rpm` se firma en el job `build`, justo después de nfpm (`rpm --addsign` con
-  la llave importada en un `GNUPGHOME` temporal). Así el `.rpm` del release, `SHA256SUMS`, la procedencia firmada y el
-  repo son el mismo archivo. Esto exige que `build` corra en el entorno `repo`, como hoy ya recibe `MPACK_SIGNING_KEY`.
+- **El mismo artefacto en todos lados (decisión de Release):** el job `release` sigue automático y sin la llave: arma y
+  publica el release como hoy, con el `.rpm` sin firmar. El job `repo` (con la llave) firma ese `.rpm` y lo pone en lugar
+  del suelto del release, así el `.rpm` del release, `SHA256SUMS`, la procedencia y el repositorio son el mismo archivo.
+  Si el job `repo` no se aprueba, el release queda como hoy (`.rpm` sin firmar) y nada se rompe.
+- **Cómo se firma:** nfpm ya firma el `.rpm` con `rpm.signature.key_file` (comprobado con rpm 6.1 de Fedora); evita
+  instalar rpmsign en ubuntu, a cambio de un archivo temporal con la privada en el runner, que se borra al terminar.
+  Alternativa: `rpm --addsign` con la llave en un `GNUPGHOME` temporal. Se decide en la entrega 3.
 
 ## Publicación (job nuevo `repo` en release.yml)
 
-- **Dependencia y permisos:** `needs: build`, `environment: repo`, `permissions: pages: write, id-token: write`.
+- **Dependencia y permisos:** `needs: release`, `environment: repo` (aprobación manual, solo tags `v*`),
+  `permissions: contents: write, pages: write, id-token: write, attestations: write`. `MPACK_SIGNING_KEY` sigue siendo
+  un secreto del repo para `release`; `REPO_SIGNING_KEY` solo existe en el entorno `repo`.
+- **Orden exacto, para que `SHA256SUMS` y los assets nunca queden desparejados:**
+  1. Baja del release el `.rpm`, el `.deb` y `SHA256SUMS`; verifica las sumas y la procedencia (`gh attestation verify`).
+  2. Firma el `.rpm` en el runner y lo verifica (`rpm -K` con la llave publicada).
+  3. Atestigua el `.rpm` firmado (`actions/attest-build-provenance`) y arma el `SHA256SUMS` nuevo (el viejo con la línea
+     del `.rpm` cambiada).
+  4. Reemplaza en el release el `.rpm` y `SHA256SUMS` (`gh release upload --clobber`, uno tras otro). Si algo falla
+     antes de este paso, el release queda intacto. Si falla entre los dos uploads, el job sale con error y al volver a
+     correrlo parte de lo publicado: un `.rpm` ya firmado (`rpm -K` lo dice) no se vuelve a firmar y `SHA256SUMS` se
+     recalcula desde los assets, así que la segunda corrida deja el par coherente. Nunca se borra un asset sin haber
+     subido su reemplazo.
+  5. Arma el sitio (los dos repositorios, más `deploy/repo/macuahuitl.repo`, `macuahuitl.sources` y `macuahuitl.asc` en
+     la raíz) y lo despliega a Pages. Si el despliegue falla, el release ya está bien y el job se reintenta.
 - **Paquetes que publica:**
   - los `.rpm` y `.deb` de este release, del artefacto de `build`;
   - los de los **dos releases anteriores**, con `gh release download`, verificados contra su `SHA256SUMS` y con
@@ -92,7 +116,7 @@ Types: deb
 URIs: https://oom-netsec.github.io/MACUAHUITL/apt/
 Suites: stable
 Components: main
-Signed-By: /usr/share/keyrings/macuahuitl.gpg
+Signed-By: /usr/share/keyrings/macuahuitl.asc
 ```
 
 - El README explica cómo agregar el repo y bajar la llave, y da su huella para cotejarla a mano antes de confiar en ella.
@@ -138,14 +162,21 @@ En el job `repo`, antes de desplegar, se sirve el sitio armado en un `python3 -m
 ## Entregas
 
 1. `tools/packaging/repo-key.sh` y `deploy/repo/` (`.repo`, `.sources`, README). Sin llave todavía.
-2. El dueño corre el script y crea el entorno `repo`; se sube `macuahuitl.asc`.
-3. Firma del `.rpm` en `build` y job `repo` con la verificación. Primera publicación con el siguiente tag.
+2. El dueño crea el entorno `repo` (aprobación manual, solo tags `v*`), activa Pages con la fuente «GitHub Actions» y
+   corre el script; se sube `macuahuitl.asc` con su huella en `deploy/repo/README.md`.
+3. Job `repo` en release.yml (firma, reemplazo del `.rpm` y de `SHA256SUMS`, sitio y verificación). Primera
+   publicación con el siguiente tag.
 4. README: sección «Instalar desde el repositorio».
 
 Cada entrega va en su PR, con revisión de Opus, y los cambios de `release.yml` además los revisa Release.
 
+## Decisiones tomadas
+
+- Sin caducidad; revocación solo si hay fuga (Release, 2026-11-28).
+- Sin aviso de versión nueva dentro de la app (Release, 2026-11-28; se le plantea al dueño).
+- Job `repo` aparte con aprobación, que reemplaza el `.rpm` del release por el firmado (Release, 2026-11-28).
+
 ## Lo que decide el dueño
 
 - Si se guarda una copia fuera de línea de la llave privada además del certificado de revocación. Sin copia, una
-  pérdida obliga a rotar.
-- El aviso de versión nueva: no (recomendado) o sí, con el diseño de arriba y su ADR.
+  pérdida obliga a generar otra llave.
