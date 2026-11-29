@@ -6,6 +6,7 @@ package mask
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -392,6 +393,8 @@ type Stream struct {
 	MaxSkip int
 	// Platform: la de la salida ("asa", "ios-xe"…); decide formas ambiguas entre plataformas. Vacía = no es ASA.
 	Platform string
+	// SinURL: CutLine no corta la clave de las URLs que S1 no ve (urlSpans); quien lo pide la suma al final con CutURL.
+	SinURL bool
 }
 
 // Line enmascara una línea (con su fin de línea, si lo trae). ok=false: la línea se omite (cuerpo de una llave).
@@ -467,7 +470,7 @@ func (s *Stream) CutLine(raw, s1 string) string {
 		return s1
 	}
 	line, eol := splitEOL(raw)
-	orig, spans := lineSpans(line, s.Platform)
+	orig, spans := lineSpansURL(line, s.Platform, !s.SinURL)
 	spans = mergeSpans(append(spans, s.twin...))
 	if strings.HasSuffix(s1, eol) {
 		spans = mergeSpans(append(spans, quoteTail(orig, s1[:len(s1)-len(eol)])...))
@@ -994,6 +997,104 @@ func maskLine(line, block, platform string, counts map[string]int) string {
 		return sm[1] + "<MASKED:url-password>@"
 	})
 }
+
+// urlSpans: los tramos de la clave de cada «esquema://usuario:clave@host» de line (el original), para el corte (union.go):
+// con espacios o caracteres raros («u::Ab$c= 9-@h»), con el esquema en mayúsculas o sin usuario, lo que urlPassword (S1)
+// no ve. La clave llega hasta la última @ seguida de un host antes de la primera «/» (la de la ruta o la de la URL
+// siguiente). No es clave un puerto ni el «[» de un IPv6. Va en el corte y no en S1: las decisiones del flujo y de la
+// terminal salen de S1, que queda como siempre.
+// shortcut: una clave con «/» y espacios queda a la vista (cortar en la «/» es lo que no tapa la ruta); igual que antes.
+func urlSpans(line string) [][2]int {
+	if !strings.Contains(line, "://") || freeText.MatchString(line) { // una descripción es texto libre, como en S1
+		return nil
+	}
+	var cubre [][2]int // lo que urlPassword ya tapa en S1: ahí no se corta (el corte alinearía contra su marcador)
+	for _, m := range urlPassword.FindAllStringSubmatchIndex(line, -1) {
+		if g := line[m[4]:m[5]]; !strings.HasPrefix(g, "<MASKED:") && !urlPort.MatchString(g) {
+			cubre = append(cubre, [2]int{m[4], m[5]})
+		}
+	}
+	var sp [][2]int
+	for pos := 0; ; {
+		k := strings.Index(line[pos:], "://")
+		if k < 0 {
+			return sp
+		}
+		k += pos
+		if a, e, ok := urlClaveEn(line, k); ok {
+			ya := maskedMarker.ReplaceAllString(line[a:e], "") == "" // ya tapada (una segunda pasada): nada que cortar
+			if !ya && !slices.ContainsFunc(cubre, func(c [2]int) bool { return c[0] <= a && e <= c[1] }) {
+				sp = append(sp, [2]int{a, e})
+			}
+			pos = e
+			continue
+		}
+		pos = k + 3
+	}
+}
+
+// urlClaveEn: dónde está la clave [a, e) de la URL cuyo «://» empieza en k. Termina antes de la primera «/» (la de la ruta
+// o la del «://» de la URL siguiente).
+func urlClaveEn(line string, k int) (a, e int, ok bool) {
+	s := k
+	for s > 0 && (isAlnum(line[s-1]) || strings.IndexByte("+.-", line[s-1]) >= 0) {
+		s--
+	}
+	for s < k && !isAlpha(line[s]) { // «1ftp://»: el esquema empieza en la primera letra
+		s++
+	}
+	if s == k {
+		return 0, 0, false
+	}
+	u := k + 3
+	c := u
+	for c < len(line) && strings.IndexByte(":/@ \t", line[c]) < 0 {
+		if line[c] == '<' && strings.HasPrefix(line[c:], "<MASKED:") { // un usuario ya tapado: su «:» no corta
+			if m := maskedMarker.FindStringIndex(line[c:]); m != nil && m[0] == 0 {
+				c += m[1]
+				continue
+			}
+		}
+		c++
+	}
+	if c >= len(line) || line[c] != ':' || (c > u && line[u] == '[') {
+		return 0, 0, false
+	}
+	a = c + 1
+	lim := len(line)
+	if j := strings.IndexByte(line[a:], '/'); j >= 0 {
+		lim = a + j
+	}
+	for at := lim - 1; at > a; at-- {
+		if line[at] == '@' && urlHost(line[at+1:]) {
+			e = at
+			break
+		}
+	}
+	if e == 0 || urlPuerto.MatchString(line[a:e]) {
+		return 0, 0, false
+	}
+	return a, e, true
+}
+
+// urlHost: s empieza con un host («[…]» o letras, dígitos, «.», «-», «_», «%»).
+func urlHost(s string) bool {
+	if strings.HasPrefix(s, "[") {
+		j := strings.IndexByte(s, ']')
+		return j > 1 && !strings.ContainsAny(s[:j], " \t/@")
+	}
+	n := 0
+	for n < len(s) && (isAlnum(s[n]) || strings.IndexByte("._-%", s[n]) >= 0) {
+		n++
+	}
+	return n > 0
+}
+
+func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+func isAlnum(c byte) bool { return isAlpha(c) || c >= '0' && c <= '9' }
+
+// urlPuerto: «host:8080 …», «(http://h:8080)», «"http://h:80",» son un puerto, no una clave.
+var urlPuerto = regexp.MustCompile(`^\d{1,5}(?:[^0-9A-Za-z@]|$)`)
 
 // Campos de NX-OS (show … | json / xml) que llevan un secreto.
 const structFields = `community_name|snmp_community|community|password|passphrase|secret|shared_secret|key|key_string|keystring|pre_shared_key|secname|tacacs_key|radius_key|auth_password|priv_password`

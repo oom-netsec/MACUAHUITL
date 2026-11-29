@@ -111,7 +111,7 @@ type Recorder struct {
 }
 
 func NewRecorder(w io.Writer, now func() time.Time) *Recorder {
-	return &Recorder{w: w, now: now, fresh: true, max: totalMax, stream: mask.Stream{MaxSkip: skipMax}}
+	return &Recorder{w: w, now: now, fresh: true, max: totalMax, stream: mask.Stream{MaxSkip: skipMax, SinURL: true}}
 }
 
 // emit escribe una línea ya formada, respetando el tope de la grabación. Requiere r.mu.
@@ -337,7 +337,8 @@ func (r *Recorder) outLine(l string) {
 				c, _ := mask.CutCommand(r.blk2, cmdSrc, sum[len(pfx):])
 				sum = pfx + c
 			}
-			return sum
+			// la clave de una URL que S1 no ve: solo sobre lo que se graba (el stream va con SinURL), nada de lo que decide
+			return mask.CutURL(l, sum)
 		}
 		sum := grabar(out)
 		if o := r.matchEcho(raw, out, sum); o != out {
