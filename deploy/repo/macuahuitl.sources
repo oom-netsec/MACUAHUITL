@@ -1,0 +1,6 @@
+# /etc/apt/sources.list.d/macuahuitl.sources — repositorio apt de MACUAHUITL (Release firmado).
+Types: deb
+URIs: https://oom-netsec.github.io/MACUAHUITL/apt/
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/macuahuitl.gpg
