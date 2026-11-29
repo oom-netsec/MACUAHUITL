@@ -177,7 +177,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
             : sum.findingsHeuristic > 0 && <Notice kind="warn">{t("review.sum.heur", { n: sum.findingsHeuristic })}</Notice>}
           {sum.findingsRule === 0 && sum.skipped > 0 && <Notice kind="warn">{t("review.sum.skippedNote", { n: sum.skipped })}</Notice>}
           {sum.findingsRule === 0 && sum.findingsHeuristic === 0 && sum.skipped === 0 && (
-            sum.files === 0 ? <Notice kind="info">{t("review.sum.noFiles")}</Notice>
+            sum.files === 0 && !computed ? <Notice kind="info">{t("review.sum.noFiles")}</Notice>
               : computed ? <Notice kind="info">{t("review.sum.noneSoFar")}</Notice>
               : <Notice kind="ok">{t("review.sum.none")}</Notice>)}
           <p>

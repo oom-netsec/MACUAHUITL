@@ -278,3 +278,11 @@ test("un error en el done después del summary se ignora", async () => {
   expect(screen.queryByText(/Revisión incompleta/)).toBeNull();
   expect(screen.getByText("Nada a la vista")).toBeInTheDocument();
 });
+
+test("cancelada antes del primer archivo no dice que no había archivos", async () => {
+  const core = await start(setup());
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  await emit(core, emptyDone);
+  expect(screen.queryByText("No había archivos que revisar")).toBeNull();
+  expect(screen.getByText("En lo revisado hasta ahí: nada a la vista")).toBeInTheDocument();
+});
