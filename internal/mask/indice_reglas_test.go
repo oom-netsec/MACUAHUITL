@@ -2,6 +2,7 @@ package mask
 
 import (
 	"math/rand"
+	"regexp"
 	"regexp/syntax"
 	"strings"
 	"testing"
@@ -66,7 +67,14 @@ func generar(r *rand.Rand, re *syntax.Regexp, b *strings.Builder) {
 // cada regla por sí sola, sin depender de que los casos de otras pruebas la cumplan: una regla nueva mal indexada falla aquí.
 func TestFiltroPorReglaEsSolido(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
-	for i, rl := range iosRules {
+	for i, re := range fuentesIndice() {
+		rl := struct {
+			re   *regexp.Regexp
+			kind string
+		}{re, "extra"}
+		if i < len(iosRules) {
+			rl.kind = iosRules[i].kind
+		}
 		p, err := syntax.Parse(rl.re.String(), syntax.Perl)
 		if err != nil {
 			t.Fatal(err)

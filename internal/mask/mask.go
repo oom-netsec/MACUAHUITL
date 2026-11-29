@@ -1202,6 +1202,9 @@ var urlPassword = regexp.MustCompile(`([a-z][a-z0-9+.-]*://[^/\s:@]+:)(\S+)@`)
 var genericHead = regexp.MustCompile(`(?i)(?:^|[\s-])(?:password|secret|key|key-string|server-key|authentication-key|pre-shared-key|hex-key|key-octet-string) [03-9] `)
 
 func maskGeneric(line string, counts map[string]int) string {
+	if !puedeExtra(line, extraGenerico) {
+		return line
+	}
 	var out strings.Builder
 	for pos := 0; ; {
 		loc := genericHead.FindStringIndex(line[pos:])
