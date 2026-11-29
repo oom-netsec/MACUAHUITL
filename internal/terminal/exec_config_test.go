@@ -68,6 +68,7 @@ func TestComandoDeConfigEnExecConTabYRetroceso(t *testing.T) {
 		{"dos tabs", `x" user` + "\t" + `u sec` + "\t" + `Zq7Sa1x` + "\r", `x" username u secret Zq7Sa1x`},
 		{"retroceso", `0" "0 enable secret Zq7Sa1xX` + "\x7f\r", `0" "0 enable secret Zq7Sa1xX` + "\b \b"},
 		{"retroceso nbsp", "username u password\u00a0Zq7Sa1xX\x7f\r", "username u password\u00a0Zq7Sa1xX\b \b"},
+		{"tab al final", `0" "0 enable secret Zq7Sa1x lin` + "\t\r", `0" "0 enable secret Zq7Sa1x line  `},
 	} {
 		for _, pr := range []string{"R1#", "R1(config)#"} {
 			s := sesionTA([]paso{eq("\r\n" + pr), tec(c.tecleado), eq(c.eco + inv), tec("show clock\r"), eq("show clock\r\n*10:00:00.000 UTC Fri Nov 28 2026\r\nR1#")})
@@ -75,5 +76,24 @@ func TestComandoDeConfigEnExecConTabYRetroceso(t *testing.T) {
 				t.Errorf("%s en %s:\n%s", c.nom, pr, s)
 			}
 		}
+	}
+}
+
+// ecoExec con Tab: lo tecleado tiene que ser el comienzo del eco (un eco ajeno que solo lo contiene no cuenta), y un
+// pegado con demasiados Tabs no se compara.
+func TestEcoExecConTab(t *testing.T) {
+	r := NewRecorder(&strings.Builder{}, nil)
+	r.sent = []string{"sh^I run"}
+	for _, c := range []struct {
+		eco string
+		es  bool
+	}{{"show run", true}, {"sh run", true}, {"show  run", true}, {"show run  ", true}, {"xsh run", false}, {"show running", false}} {
+		if got := r.ecoExec(c.eco, ""); got != c.es {
+			t.Errorf("%q: %v", c.eco, got)
+		}
+	}
+	r.sent = []string{strings.Repeat("a^I", ecoTabsMax+1)}
+	if r.ecoExec(strings.Repeat("ab ", ecoTabsMax+1), "") {
+		t.Error("un pegado con demasiados Tabs se comparó")
 	}
 }

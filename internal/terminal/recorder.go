@@ -560,14 +560,24 @@ func (r *Recorder) echoOf(text string) bool {
 	return false
 }
 
+// shortcut: un pegado con muchos Tabs o un eco muy largo no se compara con Tab (el regex costaría segundos con el grabador
+// bloqueado): queda como antes, sin Command en exec; subir los topes si aparece en la práctica.
+const (
+	ecoTabsMax = 16
+	ecoTabMax  = 4096
+)
+
 // ecoExec: en exec, el eco es de lo tecleado (echoOf) también con los retrocesos del eco aplicados (raw) o si coincide
 // con lo tecleado con Tab: cada «^I» admite la palabra que el equipo completó. Solo decide cmdOn, que solo suma tapado.
 func (r *Recorder) ecoExec(text, raw string) bool {
 	if r.echoOf(text) || r.echoOf(raw) {
 		return true
 	}
-	for _, s := range append([]string{string(r.line)}, r.sent...) {
-		if !strings.Contains(s, "^I") {
+	if len(text) > ecoTabMax {
+		return false
+	}
+	for _, s := range r.sent { // el eco con prompt llega tras el Enter: lo tecleado ya está en sent
+		if n := strings.Count(s, "^I"); n == 0 || n > ecoTabsMax {
 			continue
 		}
 		parts := strings.Split(s, "^I")
