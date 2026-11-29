@@ -1,0 +1,8 @@
+# /etc/yum.repos.d/macuahuitl.repo — repositorio dnf de MACUAHUITL (paquetes y metadatos firmados).
+[macuahuitl]
+name=MACUAHUITL
+baseurl=https://oom-netsec.github.io/MACUAHUITL/rpm/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://oom-netsec.github.io/MACUAHUITL/macuahuitl.asc
