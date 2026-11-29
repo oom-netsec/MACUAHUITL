@@ -1,6 +1,6 @@
 # Servidor de transferencias unificado (ServerPanel)
 
-Estado: plan, sin código. Front; depende de un contrato chico de Backend (§6).
+Estado: implementado en `front/transfer-unificado` sobre el contrato de Backend (#365).
 
 ## Hoy
 
