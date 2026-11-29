@@ -192,25 +192,28 @@ func (s *sshConn) serve(nc net.Conn) {
 	}
 }
 
-func (s *sshConn) reject(client, cause string, x i18n.Text) {
-	s.c.OnTransfer(Transfer{Proto: s.c.Proto, Client: client, Result: "error", Error: x.In(i18n.Es), ReasonT: x, Rejected: true, Cause: cause})
+func (s *sshConn) reject(client, cause string, x i18n.Text) { s.rejectAs(s.c.Proto, client, cause, x) }
+
+// rejectAs registra un rechazo ya dentro de un subprotocolo (scp o sftp): un servidor ssh dice cuál era.
+func (s *sshConn) rejectAs(proto, client, cause string, x i18n.Text) {
+	s.c.OnTransfer(Transfer{Proto: proto, Client: client, Result: "error", Error: x.In(i18n.Es), ReasonT: x, Rejected: true, Cause: cause})
 }
 
-// session atiende las peticiones de un canal: solo `subsystem sftp` (proto sftp) o
-// `exec scp …` (proto scp). Todo lo demás recibe respuesta negativa.
+// session atiende las peticiones de un canal: solo `subsystem sftp` (proto sftp o ssh) o
+// `exec scp …` (proto scp o ssh). Todo lo demás recibe respuesta negativa.
 func (s *sshConn) session(ch ssh.Channel, reqs <-chan *ssh.Request, client string) {
 	defer ch.Close()
 	for r := range reqs {
 		switch {
-		case r.Type == "subsystem" && s.c.Proto == "sftp" && payloadString(r.Payload) == "sftp":
+		case r.Type == "subsystem" && s.c.Proto != "scp" && payloadString(r.Payload) == "sftp":
 			r.Reply(true, nil)
 			go discard(reqs)
 			s.runSFTP(ch, client)
 			return
-		case r.Type == "exec" && s.c.Proto == "scp":
+		case r.Type == "exec" && s.c.Proto != "sftp":
 			mode, path, err := parseSCP(payloadString(r.Payload))
 			if err != nil {
-				s.reject(client, CauseOther, why("exec_rejected", "reason", err.Error(), "reason_en", i18n.English(err)))
+				s.rejectAs("scp", client, CauseOther, why("exec_rejected", "reason", err.Error(), "reason_en", i18n.English(err)))
 				r.Reply(false, nil)
 				continue
 			}
@@ -327,7 +330,7 @@ func readScpLine(br *bufio.Reader) (string, error) {
 func (s *sshConn) scpSink(ch ssh.Channel, target, client string) error {
 	if s.rcv == nil {
 		scpFail(ch, "escritura deshabilitada")
-		s.reject(client, CauseWriteDisabled, lit("escritura deshabilitada"))
+		s.rejectAs("scp", client, CauseWriteDisabled, lit("escritura deshabilitada"))
 		return errors.New("escritura deshabilitada")
 	}
 	ch.Write([]byte{0})
@@ -351,7 +354,7 @@ func (s *sshConn) scpSink(ch ssh.Channel, target, client string) error {
 		case 'C':
 		default: // D (directorios) y E: no se aceptan
 			scpFail(ch, "solo archivos")
-			s.reject(client, CauseOther, lit("scp: directorios no soportados"))
+			s.rejectAs("scp", client, CauseOther, lit("scp: directorios no soportados"))
 			return errors.New("solo archivos")
 		}
 		parts := strings.SplitN(line[1:], " ", 3)
@@ -427,7 +430,7 @@ func (s *sshConn) scpSource(ch ssh.Channel, path, client string) error {
 	t := Transfer{Proto: "scp", Dir: "lectura", Client: client, File: name, Result: "error"}
 	if !s.src.enabled() {
 		scpFail(ch, "lectura deshabilitada")
-		s.reject(client, CauseReadDisabled, lit("lectura deshabilitada"))
+		s.rejectAs("scp", client, CauseReadDisabled, lit("lectura deshabilitada"))
 		return i18n.New("fileserve.reason.read_disabled", nil)
 	}
 	f, fi, err := s.src.open(name)
@@ -517,7 +520,7 @@ func (h *sftpHandler) abortOpen() {
 
 func (h *sftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	if !h.s.src.enabled() {
-		h.s.reject(h.client, CauseReadDisabled, lit("lectura deshabilitada"))
+		h.s.rejectAs("sftp", h.client, CauseReadDisabled, lit("lectura deshabilitada"))
 		return nil, sftp.ErrSSHFxPermissionDenied
 	}
 	f, fi, err := h.s.src.open(r.Filepath)
@@ -579,7 +582,7 @@ func (r *sftpReader) Close() error {
 
 func (h *sftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	if h.s.rcv == nil {
-		h.s.reject(h.client, CauseWriteDisabled, lit("escritura deshabilitada"))
+		h.s.rejectAs("sftp", h.client, CauseWriteDisabled, lit("escritura deshabilitada"))
 		return nil, sftp.ErrSSHFxPermissionDenied
 	}
 	t := Transfer{Proto: "sftp", Dir: "escritura", Client: h.client, File: r.Filepath, Result: "error"}
@@ -664,7 +667,7 @@ func (h *sftpHandler) Filecmd(r *sftp.Request) error {
 	if r.Method == "Setstat" {
 		return nil
 	}
-	h.s.reject(h.client, CauseMethod, why("sftp_rejected", "method", r.Method))
+	h.s.rejectAs("sftp", h.client, CauseMethod, why("sftp_rejected", "method", r.Method))
 	return sftp.ErrSSHFxPermissionDenied
 }
 

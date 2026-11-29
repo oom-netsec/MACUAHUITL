@@ -43,7 +43,7 @@
  "servidor_http_escritura": "ERROR: rpc error: code = InvalidArgument desc = fileserve: HTTP es de solo lectura",
  "servidor_ip_origen": "ERROR: rpc error: code = InvalidArgument desc = IP de origen inválida \"no-es-ip\"",
  "servidor_pasivo": "ERROR: rpc error: code = InvalidArgument desc = rango de puertos pasivos inválido",
- "servidor_protocolo": "ERROR: rpc error: code = InvalidArgument desc = protocolo \"gopher\" no soportado (tftp, ftp, scp, sftp o http)",
+ "servidor_protocolo": "ERROR: rpc error: code = InvalidArgument desc = protocolo \"gopher\" no soportado (tftp, ftp, ssh, scp, sftp o http)",
  "servidor_recepcion_relativa": "ERROR: rpc error: code = InvalidArgument desc = fileserve: la carpeta \"rel\" debe ser una ruta absoluta",
  "servidor_recepcion_sensible": "ERROR: rpc error: code = InvalidArgument desc = fileserve: la carpeta /usr/lib es sensible (/usr): elige otra",
  "servidor_sin_nada": "ERROR: rpc error: code = InvalidArgument desc = fileserve: no hay nada que servir: indica archivos o una carpeta para leer, o habilita la escritura",

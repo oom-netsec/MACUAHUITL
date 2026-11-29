@@ -12,6 +12,10 @@ test("el comando de IOS cambia con el protocolo", () => {
   expect(iosCommands({ ...base, files: null, protocol: "tftp", listening: "0.0.0.0:6969" }, true, ph)).toEqual(["copy running-config tftp://IP-X/r1-config.txt"]);
   expect(cmd("ftp")).toEqual(["copy ftp://mac:pw@192.0.2.10/c4.bin flash:"]);
   expect(cmd("scp")).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
+  // El núcleo responde ssh: la orden usa el subprotocolo encendido (scp si están los dos), nunca tftp.
+  expect(iosCommands({ ...base, protocol: "ssh", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "sftp", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
+  expect(iosCommands({ ...base, protocol: "ssh", subprotocol: "x;y", listening: "192.0.2.10:22" }, false, ph)).toEqual(["copy scp://mac@192.0.2.10/c4.bin flash:"]);
   expect(cmd("sftp")).toEqual(["copy sftp://mac@192.0.2.10/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080")).toEqual(["copy http://192.0.2.10:8080/c4.bin flash:"]);
   expect(cmd("http", "192.0.2.10:8080", true)).toHaveLength(1); // HTTP no recibe (con archivos queda solo la descarga)
@@ -74,6 +78,7 @@ test("nftLeftoverCmd: tabla del puerto alto de antes, ip6 con IPv6", () => {
   // SCP y SFTP comparten el 22: la tabla vieja pudo ser de cualquiera de los dos.
   expect(nftLeftoverCmd("sftp", "192.0.2.10", 22)).toBe("sudo nft delete table ip macuahuitl_scp_2222\nsudo nft delete table ip macuahuitl_sftp_2222");
   expect(nftLeftoverCmd("scp", "192.0.2.10", 22)).toBe("sudo nft delete table ip macuahuitl_scp_2222\nsudo nft delete table ip macuahuitl_sftp_2222");
+  expect(nftLeftoverCmd("ssh", "192.0.2.10", 22)).toBe("sudo nft delete table ip macuahuitl_scp_2222\nsudo nft delete table ip macuahuitl_sftp_2222");
   expect(nftLeftoverCmd("raro", "192.0.2.10", 99)).toBe("sudo nft delete table ip macuahuitl_raro_99");
 });
 

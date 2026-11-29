@@ -10,7 +10,7 @@
  "check_nada": "fileserve: no hay nada que servir: indica archivos o una carpeta para leer, o habilita la escritura",
  "check_no_regular": "fileserve: \u003cdir\u003e no es un archivo regular",
  "check_pasivo": "fileserve: el rango de puertos pasivos 2000-1500 es inválido: MIN debe ser 1 o más y MIN ≤ MAX",
- "check_proto": "fileserve: protocolo \"gopher\" no soportado (tftp, ftp, scp, sftp o http)",
+ "check_proto": "fileserve: protocolo \"gopher\" no soportado (tftp, ftp, ssh, scp, sftp o http)",
  "check_tftp_allow": "fileserve: recibir por TFTP exige --allow con la IP del equipo (sin lista cualquiera escribiría); en UDP la lista de IP no autentica: la IP de origen se puede falsificar; úsala como filtro, no como seguridad, y solo en una red de confianza",
  "dir_archivo": "fileserve: \u003cdir\u003e/f.txt no es una carpeta",
  "dir_enlace": "fileserve: \u003cdir\u003e/enlace es un enlace simbólico; indica la ruta real de la carpeta",

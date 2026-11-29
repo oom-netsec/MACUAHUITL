@@ -32,6 +32,10 @@ func TestLineaDeSesion(t *testing.T) {
 	if got, want := sessionLine(sin), "failed  srv1  ftp  c  in  n  7/0  0 B/s  boom?"; got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
+	ssh := &v1.TransferSession{State: "done", ServerId: "srv1", Protocol: "ssh", Subprotocol: "sftp", Client: "c", Direction: "out", Name: "n", Bytes: 1, Total: 1}
+	if got, want := sessionLine(ssh), "done  srv1  ssh/sftp  c  out  n  1/1 (100%)  0 B/s"; got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
 }
 
 func TestStatusConRechazos(t *testing.T) {
@@ -74,6 +78,10 @@ func TestLineaDeServeIdioma(t *testing.T) {
 	tr.File = "x\x1b[2J"
 	cli.SetLang("en")
 	if got := serveLine(tr, at, cli.T); got != "2026-01-02 08:09:59 UTC  tftp write 172.30.0.2:49989  x?[2J  30 bytes  0s  error " {
+		t.Errorf("got %q", got)
+	}
+	tr.Proto, tr.Subprotocol = "ssh", "scp" // el servidor ssh dice el subprotocolo en vivo, como status y list
+	if got := serveLine(tr, at, cli.T); !strings.Contains(got, "  ssh/scp write ") {
 		t.Errorf("got %q", got)
 	}
 }

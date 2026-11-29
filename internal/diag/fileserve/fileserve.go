@@ -52,6 +52,8 @@ type Transfer struct {
 	Rejected bool      `json:",omitempty"` // rechazada antes de empezar (no publicado, método, saturación)
 	Cause    string    `json:",omitempty"` // causa estable del rechazo (Cause*); vacía si no fue rechazo
 	Live     *Live     `json:"-"`          // el avance de la sesión, el mismo que dio OnStart; nil si no empezó
+	// Subprotocolo (scp o sftp) cuando Proto es ssh: lo llena el servicio al mostrarla; fileserve deja el usado en Proto.
+	Subprotocol string `json:",omitempty"`
 }
 
 // Causas de un rechazo (Transfer.Cause).
@@ -76,7 +78,7 @@ type Ready struct {
 
 type Config struct {
 	Addr     string   // IP:puerto; el host es obligatorio
-	Proto    string   // tftp, ftp, scp, sftp o http
+	Proto    string   // tftp, ftp, ssh (scp y sftp), scp, sftp o http
 	AllowAny bool     // permite 0.0.0.0 / ::
 	Files    []string // rutas absolutas de los archivos publicados (lectura)
 	FromDir  string   // carpeta publicada (lectura): sus archivos regulares de primer nivel; convive con Files
@@ -164,7 +166,7 @@ func TFTPRedirectHint(ip string, port int) string { return RedirectHint("tftp", 
 var standard = map[string]struct {
 	port  int
 	trans string
-}{"tftp": {69, "udp"}, "ftp": {21, "tcp"}, "scp": {22, "tcp"}, "sftp": {22, "tcp"}}
+}{"tftp": {69, "udp"}, "ftp": {21, "tcp"}, "ssh": {22, "tcp"}, "scp": {22, "tcp"}, "sftp": {22, "tcp"}}
 
 // redirTarget separa lo que cambia según la IP de escucha: la familia de nftables y la IP
 // (si es 0.0.0.0, :: o no es una IP, se pide la de la máquina: la regla no queda ancha).
@@ -183,7 +185,17 @@ func redirTarget(loc, ip string) (family, addr string) {
 }
 
 // nftTable es la tabla propia de un servidor: así quitar la regla de uno no toca la de otro.
-func nftTable(proto string, port int) string { return fmt.Sprintf("macuahuitl_%s_%d", proto, port) }
+func nftTable(proto string, port int) string {
+	return fmt.Sprintf("macuahuitl_%s_%d", sshName(proto), port)
+}
+
+// sshName: scp y sftp abren el servidor ssh (uno solo o los dos): la regla que se aplica y la que se quita se llaman igual.
+func sshName(proto string) string {
+	if proto == "scp" || proto == "sftp" {
+		return "ssh"
+	}
+	return proto
+}
 
 // RedirectHint es la regla nftables que el usuario puede aplicar él mismo para que los
 // equipos usen el puerto estándar (69, 21, 22) sin que la app tenga privilegios (ADR 0004).
@@ -387,7 +399,7 @@ func prepare(c Config) (src *source, rcv *receiver, err error) {
 		return nil, nil, err
 	}
 	switch c.Proto {
-	case "tftp", "ftp", "scp", "sftp", "http":
+	case "tftp", "ftp", "ssh", "scp", "sftp", "http":
 	default:
 		return nil, nil, i18n.New("fileserve.err.bad_proto", i18n.A("proto", c.Proto))
 	}
@@ -500,7 +512,7 @@ func Serve(ctx context.Context, c Config) error {
 	if c.OnTransfer == nil {
 		c.OnTransfer = func(Transfer) {}
 	}
-	if c.Proto == "ftp" || c.Proto == "scp" || c.Proto == "sftp" {
+	if c.Proto == "ftp" || c.Proto == "ssh" || c.Proto == "scp" || c.Proto == "sftp" {
 		if c.User == "" {
 			c.User = "mac"
 		}
@@ -513,7 +525,7 @@ func Serve(ctx context.Context, c Config) error {
 		return serveTFTP(ctx, c, src, rcv)
 	case "ftp":
 		return serveFTP(ctx, c, src, rcv)
-	case "scp", "sftp":
+	case "ssh", "scp", "sftp":
 		return serveSSH(ctx, c, src, rcv)
 	}
 	return serveHTTP(ctx, c, src)

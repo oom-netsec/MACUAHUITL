@@ -23,8 +23,8 @@ const (
 
 type StartServerRequest struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
-	Protocol        string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`                                        // tftp, ftp, scp, sftp o http
-	Listen          string                 `protobuf:"bytes,2,opt,name=listen,proto3" json:"listen,omitempty"`                                            // IP o IP:PUERTO; sin puerto: tftp 69, ftp 21, scp y sftp 22, http 80
+	Protocol        string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`                                        // tftp, ftp, ssh (scp y sftp en un servidor), scp, sftp o http
+	Listen          string                 `protobuf:"bytes,2,opt,name=listen,proto3" json:"listen,omitempty"`                                            // IP o IP:PUERTO; sin puerto: tftp 69, ftp 21, ssh, scp y sftp 22, http 80
 	AllowAny        bool                   `protobuf:"varint,3,opt,name=allow_any,json=allowAny,proto3" json:"allow_any,omitempty"`                       // escuchar en 0.0.0.0 / :: (con escritura exige allow)
 	Files           []string               `protobuf:"bytes,4,rep,name=files,proto3" json:"files,omitempty"`                                              // archivos sueltos para leer (rutas absolutas, por nombre base)
 	FromDir         string                 `protobuf:"bytes,5,opt,name=from_dir,json=fromDir,proto3" json:"from_dir,omitempty"`                           // carpeta publicada para leer (archivos regulares de primer nivel)
@@ -34,7 +34,7 @@ type StartServerRequest struct {
 	MaxFileBytes    int64                  `protobuf:"varint,9,opt,name=max_file_bytes,json=maxFileBytes,proto3" json:"max_file_bytes,omitempty"`         // tope por archivo recibido; 0 = 512 MiB
 	MaxTotalBytes   int64                  `protobuf:"varint,10,opt,name=max_total_bytes,json=maxTotalBytes,proto3" json:"max_total_bytes,omitempty"`     // tope de todo lo recibido; 0 = 2 GiB
 	DurationSeconds int32                  `protobuf:"varint,11,opt,name=duration_seconds,json=durationSeconds,proto3" json:"duration_seconds,omitempty"` // 0 = 30 min; máximo 24 h
-	LegacySsh       bool                   `protobuf:"varint,12,opt,name=legacy_ssh,json=legacySsh,proto3" json:"legacy_ssh,omitempty"`                   // scp y sftp: ofrece también aes128-cbc, 3des-cbc, diffie-hellman-group14-sha1, hmac-sha1 y ssh-rsa (IOS 15.x); apagado por omisión
+	LegacySsh       bool                   `protobuf:"varint,12,opt,name=legacy_ssh,json=legacySsh,proto3" json:"legacy_ssh,omitempty"`                   // ssh, scp y sftp: ofrece también aes128-cbc, 3des-cbc, diffie-hellman-group14-sha1, hmac-sha1 y ssh-rsa (IOS 15.x); apagado por omisión
 	PassivePortMin  uint32                 `protobuf:"varint,13,opt,name=passive_port_min,json=passivePortMin,proto3" json:"passive_port_min,omitempty"`  // ftp: rango de puertos de datos; 0 = puerto+1 a puerto+32
 	PassivePortMax  uint32                 `protobuf:"varint,14,opt,name=passive_port_max,json=passivePortMax,proto3" json:"passive_port_max,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -172,16 +172,18 @@ func (x *StartServerRequest) GetPassivePortMax() uint32 {
 type ServerReady struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
-	Protocol      string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Protocol      string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"`   // ssh también si se pidió scp o sftp (ver subprotocol)
 	Listening     string                 `protobuf:"bytes,3,opt,name=listening,proto3" json:"listening,omitempty"` // dirección real
 	Hint          string                 `protobuf:"bytes,4,opt,name=hint,proto3" json:"hint,omitempty"`           // qué teclear en el equipo, con la redirección de puertos
-	User          string                 `protobuf:"bytes,5,opt,name=user,proto3" json:"user,omitempty"`           // ftp, scp, sftp: generados para esta sesión
+	User          string                 `protobuf:"bytes,5,opt,name=user,proto3" json:"user,omitempty"`           // ftp y ssh: generados para esta sesión (una credencial para scp y sftp)
 	Password      string                 `protobuf:"bytes,6,opt,name=password,proto3" json:"password,omitempty"`
-	Fingerprints  []string               `protobuf:"bytes,7,rep,name=fingerprints,proto3" json:"fingerprints,omitempty"`      // scp, sftp: huellas SHA256 de las llaves de host efímeras
+	Fingerprints  []string               `protobuf:"bytes,7,rep,name=fingerprints,proto3" json:"fingerprints,omitempty"`      // ssh: huellas SHA256 de las llaves de host efímeras
 	RecvDir       string                 `protobuf:"bytes,8,opt,name=recv_dir,json=recvDir,proto3" json:"recv_dir,omitempty"` // vacío si no recibe
 	FromDir       string                 `protobuf:"bytes,9,opt,name=from_dir,json=fromDir,proto3" json:"from_dir,omitempty"`
-	Files         []string               `protobuf:"bytes,10,rep,name=files,proto3" json:"files,omitempty"`       // nombres que se pueden leer ahora
-	Warnings      []*ServerWarning       `protobuf:"bytes,11,rep,name=warnings,proto3" json:"warnings,omitempty"` // avisos de las carpetas (publicada y de recepción); también van en hint
+	Files         []string               `protobuf:"bytes,10,rep,name=files,proto3" json:"files,omitempty"`             // nombres que se pueden leer ahora
+	Warnings      []*ServerWarning       `protobuf:"bytes,11,rep,name=warnings,proto3" json:"warnings,omitempty"`       // avisos de las carpetas (publicada y de recepción); también van en hint
+	Expires       int64                  `protobuf:"varint,12,opt,name=expires,proto3" json:"expires,omitempty"`        // unix ms: arranque + duración efectiva (tope de 24 h; 0 pedido = 30 min)
+	Subprotocol   string                 `protobuf:"bytes,13,opt,name=subprotocol,proto3" json:"subprotocol,omitempty"` // ssh: scp o sftp si se abrió solo ese; vacío = los dos (o no es ssh)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -291,6 +293,20 @@ func (x *ServerReady) GetWarnings() []*ServerWarning {
 		return x.Warnings
 	}
 	return nil
+}
+
+func (x *ServerReady) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+func (x *ServerReady) GetSubprotocol() string {
+	if x != nil {
+		return x.Subprotocol
+	}
+	return ""
 }
 
 // ServerWarning es un aviso de carpeta del servidor: la UI muestra message como texto y cmd en una consola copiable.
@@ -631,6 +647,8 @@ type ServerInfo struct {
 	FromDir       string                 `protobuf:"bytes,7,opt,name=from_dir,json=fromDir,proto3" json:"from_dir,omitempty"`
 	Transfers     int64                  `protobuf:"varint,8,opt,name=transfers,proto3" json:"transfers,omitempty"`
 	Rejected      int64                  `protobuf:"varint,9,opt,name=rejected,proto3" json:"rejected,omitempty"`
+	Expires       int64                  `protobuf:"varint,10,opt,name=expires,proto3" json:"expires,omitempty"`        // unix ms, como ServerReady.expires
+	Subprotocol   string                 `protobuf:"bytes,11,opt,name=subprotocol,proto3" json:"subprotocol,omitempty"` // como ServerReady.subprotocol
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -726,6 +744,20 @@ func (x *ServerInfo) GetRejected() int64 {
 		return x.Rejected
 	}
 	return 0
+}
+
+func (x *ServerInfo) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+func (x *ServerInfo) GetSubprotocol() string {
+	if x != nil {
+		return x.Subprotocol
+	}
+	return ""
 }
 
 type ListServersResponse struct {
@@ -1204,7 +1236,7 @@ func (x *PutResponse) GetResult() *TransferResult {
 
 type RedirectHintRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // tftp, ftp, scp o sftp
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // tftp, ftp, ssh, scp o sftp
 	Port          int32                  `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`        // el puerto en que escucha el servidor
 	Ip            string                 `protobuf:"bytes,3,opt,name=ip,proto3" json:"ip,omitempty"`             // IP de escucha: la regla solo redirige lo dirigido a ella
 	unknownFields protoimpl.UnknownFields
@@ -2365,7 +2397,7 @@ type TransferRejection struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
 	Ip       string                 `protobuf:"bytes,2,opt,name=ip,proto3" json:"ip,omitempty"`             // sin puerto: un equipo que reintenta cae en el mismo grupo
-	Protocol string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"` // tftp, ftp, scp, sftp o http
+	Protocol string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"` // tftp, ftp, ssh o http (scp y sftp responden ssh)
 	Cause    string                 `protobuf:"bytes,4,opt,name=cause,proto3" json:"cause,omitempty"`       // not_found (archivo no publicado o inexistente), origin_denied (IP fuera de --allow),
 	// write_disabled, read_disabled, method (HTTP), busy (cupo lleno), other
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"` // último nombre pedido, saneado para mostrar (control y formato → «?») y cortado a 128
@@ -2375,6 +2407,7 @@ type TransferRejection struct {
 	Last          int64  `protobuf:"varint,8,opt,name=last,proto3" json:"last,omitempty"`                               // unix ms
 	Reason        string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`                            // motivo del último rechazo en el idioma de la petición
 	ReasonCode    string `protobuf:"bytes,10,opt,name=reason_code,json=reasonCode,proto3" json:"reason_code,omitempty"` // clave estable del catálogo; vacío si el motivo no tiene clave
+	Subprotocol   string `protobuf:"bytes,11,opt,name=subprotocol,proto3" json:"subprotocol,omitempty"`                 // ssh: scp o sftp; vacío si no es ssh o el rechazo llegó antes de elegirlo
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2479,6 +2512,13 @@ func (x *TransferRejection) GetReasonCode() string {
 	return ""
 }
 
+func (x *TransferRejection) GetSubprotocol() string {
+	if x != nil {
+		return x.Subprotocol
+	}
+	return ""
+}
+
 // Una transferencia de un servidor de StartServer. Se guardan todas las activas y las últimas 100 terminadas por
 // servidor, hasta 10 min después de cerrarse el servidor.
 type TransferSession struct {
@@ -2488,7 +2528,7 @@ type TransferSession struct {
 	Client        string                 `protobuf:"bytes,3,opt,name=client,proto3" json:"client,omitempty"`                                  // IP:puerto del equipo
 	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`                                      // nombre ya validado (publicado o SafeName) y saneado para mostrar (control y formato → «?»)
 	Direction     string                 `protobuf:"bytes,5,opt,name=direction,proto3" json:"direction,omitempty"`                            // "in": el equipo sube (escritura); "out": el equipo descarga (lectura)
-	Protocol      string                 `protobuf:"bytes,6,opt,name=protocol,proto3" json:"protocol,omitempty"`                              // tftp, ftp, scp, sftp o http
+	Protocol      string                 `protobuf:"bytes,6,opt,name=protocol,proto3" json:"protocol,omitempty"`                              // tftp, ftp, ssh o http (scp y sftp responden ssh)
 	Bytes         int64                  `protobuf:"varint,7,opt,name=bytes,proto3" json:"bytes,omitempty"`                                   // confirmados hasta ahora (TFTP: con ACK; subidas: hasta donde se escribió)
 	Total         int64                  `protobuf:"varint,8,opt,name=total,proto3" json:"total,omitempty"`                                   // 0 si se desconoce; descarga: tamaño publicado (HTTP: Content-Length); subida: tsize o la orden C de scp
 	BytesPerSec   float64                `protobuf:"fixed64,9,opt,name=bytes_per_sec,json=bytesPerSec,proto3" json:"bytes_per_sec,omitempty"` // activa: del último segundo o más; terminada: promedio de toda la sesión
@@ -2497,6 +2537,7 @@ type TransferSession struct {
 	State         string                 `protobuf:"bytes,12,opt,name=state,proto3" json:"state,omitempty"`                                   // active, done o failed
 	Error         string                 `protobuf:"bytes,13,opt,name=error,proto3" json:"error,omitempty"`                                   // motivo en el idioma de la petición; vacío si no falló
 	ErrorCode     string                 `protobuf:"bytes,14,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`          // clave estable del catálogo (p. ej. fileserve.reason.no_reply); vacío si el motivo no tiene clave
+	Subprotocol   string                 `protobuf:"bytes,15,opt,name=subprotocol,proto3" json:"subprotocol,omitempty"`                       // ssh: scp o sftp; vacío si no es ssh
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2629,6 +2670,13 @@ func (x *TransferSession) GetErrorCode() string {
 	return ""
 }
 
+func (x *TransferSession) GetSubprotocol() string {
+	if x != nil {
+		return x.Subprotocol
+	}
+	return ""
+}
+
 var File_macuahuitl_v1_transfer_proto protoreflect.FileDescriptor
 
 const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
@@ -2650,7 +2698,7 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\n" +
 	"legacy_ssh\x18\f \x01(\bR\tlegacySsh\x12(\n" +
 	"\x10passive_port_min\x18\r \x01(\rR\x0epassivePortMin\x12(\n" +
-	"\x10passive_port_max\x18\x0e \x01(\rR\x0epassivePortMax\"\xd2\x02\n" +
+	"\x10passive_port_max\x18\x0e \x01(\rR\x0epassivePortMax\"\x8e\x03\n" +
 	"\vServerReady\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1a\n" +
 	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12\x1c\n" +
@@ -2663,7 +2711,9 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\bfrom_dir\x18\t \x01(\tR\afromDir\x12\x14\n" +
 	"\x05files\x18\n" +
 	" \x03(\tR\x05files\x128\n" +
-	"\bwarnings\x18\v \x03(\v2\x1c.macuahuitl.v1.ServerWarningR\bwarnings\"O\n" +
+	"\bwarnings\x18\v \x03(\v2\x1c.macuahuitl.v1.ServerWarningR\bwarnings\x12\x18\n" +
+	"\aexpires\x18\f \x01(\x03R\aexpires\x12 \n" +
+	"\vsubprotocol\x18\r \x01(\tR\vsubprotocol\"O\n" +
 	"\rServerWarning\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x10\n" +
@@ -2679,7 +2729,7 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\".\n" +
 	"\x12StopServerResponse\x12\x18\n" +
 	"\astopped\x18\x01 \x01(\bR\astopped\"\x14\n" +
-	"\x12ListServersRequest\"\x8c\x02\n" +
+	"\x12ListServersRequest\"\xc8\x02\n" +
 	"\n" +
 	"ServerInfo\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x1a\n" +
@@ -2690,7 +2740,10 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\brecv_dir\x18\x06 \x01(\tR\arecvDir\x12\x19\n" +
 	"\bfrom_dir\x18\a \x01(\tR\afromDir\x12\x1c\n" +
 	"\ttransfers\x18\b \x01(\x03R\ttransfers\x12\x1a\n" +
-	"\brejected\x18\t \x01(\x03R\brejected\"J\n" +
+	"\brejected\x18\t \x01(\x03R\brejected\x12\x18\n" +
+	"\aexpires\x18\n" +
+	" \x01(\x03R\aexpires\x12 \n" +
+	"\vsubprotocol\x18\v \x01(\tR\vsubprotocol\"J\n" +
 	"\x13ListServersResponse\x123\n" +
 	"\aservers\x18\x01 \x03(\v2\x19.macuahuitl.v1.ServerInfoR\aservers\"\xb2\x01\n" +
 	"\x0eTransferResult\x12\x12\n" +
@@ -2823,7 +2876,7 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\bsessions\x18\x01 \x03(\v2\x1e.macuahuitl.v1.TransferSessionR\bsessions\x12@\n" +
 	"\n" +
 	"rejections\x18\x02 \x03(\v2 .macuahuitl.v1.TransferRejectionR\n" +
-	"rejections\"\xff\x01\n" +
+	"rejections\"\xa1\x02\n" +
 	"\x11TransferRejection\x12\x1b\n" +
 	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x0e\n" +
 	"\x02ip\x18\x02 \x01(\tR\x02ip\x12\x1a\n" +
@@ -2836,7 +2889,8 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\x06reason\x18\t \x01(\tR\x06reason\x12\x1f\n" +
 	"\vreason_code\x18\n" +
 	" \x01(\tR\n" +
-	"reasonCode\"\xef\x02\n" +
+	"reasonCode\x12 \n" +
+	"\vsubprotocol\x18\v \x01(\tR\vsubprotocol\"\x91\x03\n" +
 	"\x0fTransferSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tserver_id\x18\x02 \x01(\tR\bserverId\x12\x16\n" +
@@ -2853,7 +2907,8 @@ const file_macuahuitl_v1_transfer_proto_rawDesc = "" +
 	"\x05state\x18\f \x01(\tR\x05state\x12\x14\n" +
 	"\x05error\x18\r \x01(\tR\x05error\x12\x1d\n" +
 	"\n" +
-	"error_code\x18\x0e \x01(\tR\terrorCode2\x8f\a\n" +
+	"error_code\x18\x0e \x01(\tR\terrorCode\x12 \n" +
+	"\vsubprotocol\x18\x0f \x01(\tR\vsubprotocol2\x8f\a\n" +
 	"\x0fTransferService\x12V\n" +
 	"\vStartServer\x12!.macuahuitl.v1.StartServerRequest\x1a\".macuahuitl.v1.StartServerResponse0\x01\x12Q\n" +
 	"\n" +

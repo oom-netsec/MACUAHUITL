@@ -3,7 +3,7 @@ import type { TransferProto } from "./api";
 import { pathProblem } from "../../lib/paths";
 
 // Puerto estándar del protocolo por omisión (IOS no deja elegir otro). Si el sistema niega el bind, el núcleo explica cómo permitirlo.
-const defaultPort: Record<TransferProto, string> = { tftp: "69", ftp: "21", scp: "22", sftp: "22", http: "80" };
+const defaultPort: Record<TransferProto, string> = { tftp: "69", ftp: "21", ssh: "22", scp: "22", sftp: "22", http: "80" };
 export const portFor = (p: TransferProto) => defaultPort[p];
 
 // Puerto alto que se usaba antes de los puertos estándar: una tabla nft que el usuario haya dejado redirige a él (HTTP nunca tuvo redirección).
@@ -11,7 +11,7 @@ const oldHighPort: Record<string, number> = { tftp: 6969, ftp: 2121, scp: 2222, 
 // Orden para quitar esa tabla, con el formato del núcleo; ::ffff:a.b.c.d el núcleo la trata como IPv4. SCP y SFTP comparten el 22: van las dos.
 export function nftLeftoverCmd(proto: string, host: string, port: number): string {
   const fam = host.includes(":") && !/^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(host) ? "ip6" : "ip";
-  const protos = proto === "scp" || proto === "sftp" ? ["scp", "sftp"] : [proto];
+  const protos = proto === "ssh" || proto === "scp" || proto === "sftp" ? ["scp", "sftp"] : [proto]; // las viejas tablas del 2222 eran por subprotocolo
   // El nombre de la tabla nunca se arma con algo que no sea [a-z0-9]: un «;» o un espacio sacarían otra orden. Sin orden segura, vacío.
   if (!protos.every((p) => /^[a-z0-9]+$/.test(p)) || !Number.isInteger(port)) return "";
   return protos.map((p) => `sudo nft delete table ${fam} macuahuitl_${p}_${oldHighPort[p] ?? port}`).join("\n");

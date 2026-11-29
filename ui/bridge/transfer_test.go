@@ -17,7 +17,7 @@ type fakeTransfer struct {
 }
 
 func (f fakeTransfer) StartServer(r *v1.StartServerRequest, st v1.TransferService_StartServerServer) error {
-	st.Send(&v1.StartServerResponse{Event: &v1.StartServerResponse_Ready{Ready: &v1.ServerReady{ServerId: "s1", Protocol: r.Protocol, Listening: "127.0.0.1:6969",
+	st.Send(&v1.StartServerResponse{Event: &v1.StartServerResponse_Ready{Ready: &v1.ServerReady{ServerId: "s1", Protocol: r.Protocol, Subprotocol: "scp", Expires: 99, Listening: "127.0.0.1:6969",
 		RecvDir: r.RecvDir, FromDir: r.FromDir, User: "mac", Password: "pw",
 		Warnings: []*v1.ServerWarning{{Code: "fileserve.hint.warn_from_writable", Message: "otros pueden escribir /f", Cmd: "chmod go-w /f"}}}}})
 	st.Send(&v1.StartServerResponse{Event: &v1.StartServerResponse_TransferJson{TransferJson: `{"File":"a.cfg"}`}})
@@ -35,15 +35,15 @@ func (f fakeTransfer) StopServer(_ context.Context, r *v1.StopServerRequest) (*v
 	return &v1.StopServerResponse{Stopped: r.ServerId == "s1"}, nil
 }
 func (fakeTransfer) ListServers(context.Context, *v1.ListServersRequest) (*v1.ListServersResponse, error) {
-	return &v1.ListServersResponse{Servers: []*v1.ServerInfo{{ServerId: "s1", Protocol: "tftp", Write: true, RecvDir: "/r", Transfers: 2}}}, nil
+	return &v1.ListServersResponse{Servers: []*v1.ServerInfo{{ServerId: "s1", Protocol: "tftp", Subprotocol: "scp", Expires: 99, Write: true, RecvDir: "/r", Transfers: 2}}}, nil
 }
 func (fakeTransfer) ListTransferSessions(_ context.Context, r *v1.ListTransferSessionsRequest) (*v1.ListTransferSessionsResponse, error) {
 	if r.ServerId != "s1" {
 		return &v1.ListTransferSessionsResponse{}, nil
 	}
 	return &v1.ListTransferSessionsResponse{Sessions: []*v1.TransferSession{{Id: "t1", ServerId: "s1", Client: "192.0.2.9:50123", Name: "c9300.bin", Direction: "out",
-		Protocol: "tftp", Bytes: 10, Total: 100, BytesPerSec: 5, Started: 1000, Ended: 0, State: "failed", Error: "tiempo agotado", ErrorCode: "fileserve.err.timeout"}},
-		Rejections: []*v1.TransferRejection{{ServerId: "s1", Ip: "192.0.2.50", Protocol: "tftp", Cause: "not_found", Name: "x.cfg", Count: 3, First: 1, Last: 2, Reason: "no existe", ReasonCode: "fileserve.rej.not_found"}}}, nil
+		Protocol: "tftp", Subprotocol: "sftp", Bytes: 10, Total: 100, BytesPerSec: 5, Started: 1000, Ended: 0, State: "failed", Error: "tiempo agotado", ErrorCode: "fileserve.err.timeout"}},
+		Rejections: []*v1.TransferRejection{{ServerId: "s1", Ip: "192.0.2.50", Protocol: "tftp", Subprotocol: "scp", Cause: "not_found", Name: "x.cfg", Count: 3, First: 1, Last: 2, Reason: "no existe", ReasonCode: "fileserve.rej.not_found"}}}, nil
 }
 func (fakeTransfer) Get(_ context.Context, r *v1.GetRequest) (*v1.GetResponse, error) {
 	// Report devuelve lo que llegó al núcleo: la prueba verifica que el puente no pierde campos.
@@ -76,19 +76,19 @@ func TestTransferBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec.waitFor(t, `transfer:ready {"files":null,"fingerprints":null,"fromDir":"/f","hint":"","listening":"127.0.0.1:6969","password":"pw","protocol":"tftp","recvDir":"/r","runId":"`+id+`","serverId":"s1","user":"mac","warnings":[{"code":"fileserve.hint.warn_from_writable","message":"otros pueden escribir /f","cmd":"chmod go-w /f"}]}`)
+	rec.waitFor(t, `transfer:ready {"expires":99,"files":null,"fingerprints":null,"fromDir":"/f","hint":"","listening":"127.0.0.1:6969","password":"pw","protocol":"tftp","recvDir":"/r","runId":"`+id+`","serverId":"s1","subprotocol":"scp","user":"mac","warnings":[{"code":"fileserve.hint.warn_from_writable","message":"otros pueden escribir /f","cmd":"chmod go-w /f"}]}`)
 	rec.waitFor(t, `transfer:msg {"runId":"`+id+`","transfer":"{\"File\":\"a.cfg\"}"}`)
 	if ok, err := b.TransferStop("s1"); err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
 	}
 	// Al cerrarse, el cierre trae el comando para quitar la regla de nftables.
 	rec.waitFor(t, `transfer:done {"cleanup":"sudo nft delete table ip macuahuitl_tftp_6969","runId":"`+id+`"}`)
-	if s, err := b.TransferServers(); err != nil || len(s) != 1 || s[0].Transfers != 2 || !s[0].Write {
+	if s, err := b.TransferServers(); err != nil || len(s) != 1 || s[0].Transfers != 2 || !s[0].Write || s[0].Subprotocol != "scp" || s[0].Expires != 99 {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if l, err := b.TransferSessions("s1"); err != nil || len(l.Sessions) != 1 || l.Sessions[0] != (TransferSessionDTO{ID: "t1", ServerID: "s1", Client: "192.0.2.9:50123", Name: "c9300.bin",
-		Direction: "out", Protocol: "tftp", Bytes: 10, Total: 100, BytesPerSec: 5, Started: 1000, State: "failed", Error: "tiempo agotado", ErrorCode: "fileserve.err.timeout"}) ||
-		len(l.Rejections) != 1 || l.Rejections[0] != (TransferRejectionDTO{ServerID: "s1", IP: "192.0.2.50", Protocol: "tftp", Cause: "not_found", Name: "x.cfg", Count: 3, First: 1, Last: 2, Reason: "no existe", ReasonCode: "fileserve.rej.not_found"}) {
+		Direction: "out", Protocol: "tftp", Subprotocol: "sftp", Bytes: 10, Total: 100, BytesPerSec: 5, Started: 1000, State: "failed", Error: "tiempo agotado", ErrorCode: "fileserve.err.timeout"}) ||
+		len(l.Rejections) != 1 || l.Rejections[0] != (TransferRejectionDTO{ServerID: "s1", IP: "192.0.2.50", Protocol: "tftp", Subprotocol: "scp", Cause: "not_found", Name: "x.cfg", Count: 3, First: 1, Last: 2, Reason: "no existe", ReasonCode: "fileserve.rej.not_found"}) {
 		t.Fatalf("%+v %v", l, err)
 	}
 	if l, err := b.TransferSessions("otro"); err != nil || l.Sessions == nil || l.Rejections == nil || len(l.Sessions)+len(l.Rejections) != 0 { // vacías como [] (no null) para la UI

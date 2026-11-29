@@ -87,17 +87,23 @@ func ServerHintWarnings(loc string, c Config, r Ready, names []string) (string, 
 			line("copy running-config ftp://%s/r1-config.txt", h)
 		}
 		line("%s", t("fileserve.hint.ftp_cleanup"))
-	case "scp", "sftp":
-		each(func(n string) {
-			line("copy %s://%s@%s/%s flash:   %s", c.Proto, r.User, h, n, t("fileserve.hint.password", "pass", r.Pass))
-		})
-		if c.Write {
-			line("copy running-config %s://%s@%s/r1-config.txt   %s", c.Proto, r.User, h, t("fileserve.hint.password", "pass", r.Pass))
+	case "ssh", "scp", "sftp":
+		subs := []string{c.Proto}
+		if c.Proto == "ssh" { // las dos formas, con la misma credencial
+			subs = []string{"scp", "sftp"}
+		}
+		for _, p := range subs {
+			each(func(n string) {
+				line("copy %s://%s@%s/%s flash:   %s", p, r.User, h, n, t("fileserve.hint.password", "pass", r.Pass))
+			})
+			if c.Write {
+				line("copy running-config %s://%s@%s/r1-config.txt   %s", p, r.User, h, t("fileserve.hint.password", "pass", r.Pass))
+			}
 		}
 		for i, fp := range r.Fingerprints {
 			line("%s", t("fileserve.hint.fingerprint", "n", i+1, "fp", fp, "kind", kind(r, i)))
 		}
-		if c.Proto == "sftp" {
+		if c.Proto != "scp" {
 			line("%s", t("fileserve.hint.sftp_note"))
 		}
 	case "http":

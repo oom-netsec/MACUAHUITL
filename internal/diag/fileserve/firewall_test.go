@@ -52,15 +52,21 @@ func TestReglaFirewallWindows(t *testing.T) {
 	}
 }
 
-// El nombre lleva protocolo e IP: quitar la regla de un servidor no toca la de otro.
+// El nombre lleva protocolo e IP: quitar la regla de un servidor no toca la de otro. scp, sftp y ssh son el mismo
+// servidor ssh (no caben dos en el mismo puerto): la regla que se aplica y la que se quita se llaman igual con cualquiera.
 func TestNombreReglaUnicoPorServidor(t *testing.T) {
 	fijaWindows(t, "windows")
 	n := map[string]bool{}
-	for _, c := range [][2]string{{"tftp", "10.0.0.5"}, {"tftp", "10.0.0.6"}, {"scp", "10.0.0.5"}, {"sftp", "10.0.0.5"}} {
+	for _, c := range [][2]string{{"tftp", "10.0.0.5"}, {"tftp", "10.0.0.6"}, {"ssh", "10.0.0.5"}, {"ssh", "10.0.0.6"}} {
 		n[RedirectCleanup(c[0], c[1], 22)] = true
 	}
 	if len(n) != 4 {
 		t.Errorf("nombres repetidos: %v", n)
+	}
+	for _, p := range []string{"scp", "sftp"} {
+		if RedirectCleanup(p, "10.0.0.5", 22) != RedirectCleanup("ssh", "10.0.0.5", 22) || !strings.Contains(RedirectHint(p, "10.0.0.5", 22), "'MACUAHUITL ssh 10.0.0.5 22'") {
+			t.Errorf("%s no usa el nombre del servidor ssh", p)
+		}
 	}
 }
 
