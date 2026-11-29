@@ -1,6 +1,7 @@
 package review
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
@@ -119,5 +120,17 @@ func TestCadenaDeCertificadosEsPublica(t *testing.T) {
 	f, _ = scan(context.Background(), strings.NewReader(cadena+"-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----\n"), "ios-xe", 1<<20)
 	if len(f.Findings) == 0 || f.Findings[0].Rule != "private-key" {
 		t.Fatalf("%+v", f.Findings)
+	}
+}
+
+func TestZipDiezMilExactas(t *testing.T) {
+	p := mkZip(t, func(w *zip.Writer) {
+		for i := 0; i < MaxZipEntries; i++ {
+			entry(w, fmt.Sprintf("f%d.txt", i), "x\n")
+		}
+	})
+	got, sum := collect(t, p)
+	if len(got) != MaxZipEntries || sum.Skipped != 0 {
+		t.Fatalf("%d archivos, %d saltados", len(got), sum.Skipped)
 	}
 }
