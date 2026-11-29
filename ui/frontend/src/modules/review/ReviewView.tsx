@@ -19,7 +19,7 @@ const count = (f: ReviewFile, c: ReviewFinding["confidence"]) => f.findings.filt
 interface Row { f: ReviewFile; i: number; rc: number; hc: number; mt: number; rank: number }
 const toRow = (f: ReviewFile, i: number): Row => {
   const rc = count(f, "rule"), hc = count(f, "heuristic");
-  return { f, i, rc, hc, mt: Object.values(f.masked).reduce((a, b) => a + b, 0), rank: rc ? 0 : hc ? 1 : f.skipped ? 2 : 3 };
+  return { f, i, rc, hc, mt: Object.values(f.masked).reduce((a, b) => a + b, 0), rank: rc ? 0 : hc ? 1 : f.skippedCode || f.skipped ? 2 : 3 };
 };
 
 const FileRow = memo(function FileRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle: (i: number) => void }) {
@@ -31,7 +31,7 @@ const FileRow = memo(function FileRow({ row, open, onToggle }: { row: Row; open:
       <tr>
         <td className="mono">{f.findings.length ? <button type="button" className="quiet sm" aria-expanded={open} aria-controls={open ? det : undefined} aria-label={t("review.expand", { name: f.name })} onClick={() => onToggle(i)}>{f.name}</button> : f.name}</td>
         <td>{f.lines}</td><td>{row.mt}</td><td>{row.rc}</td><td>{row.hc}</td>
-        <td>{f.skipped || t("review.state.ok")}</td>
+        <td>{f.skipped || f.skippedCode || t("review.state.ok")}</td>
       </tr>
       {open && (
         <tr id={det}><td colSpan={6}>
@@ -40,10 +40,10 @@ const FileRow = memo(function FileRow({ row, open, onToggle }: { row: Row; open:
               <li key={k}>
                 <Badge tone={x.confidence === "rule" ? "bad" : "warn"}>{t(x.confidence === "rule" ? "review.badge.rule" : "review.badge.heur")}</Badge>{" "}
                 {x.line === 0
-                  ? (x.confidence === "rule" ? t("review.more.rule", { n: x.length }) : t("review.more.heur", { n: x.length, rule: x.rule }))
+                  ? (x.confidence === "rule" ? t("review.more.rule", { n: x.length }) : t("review.more.heur", { n: x.length, rule: x.ruleText }))
                   : <>
                       <span className="loc">{t("review.finding", { line: x.line, col: x.col, n: x.length, text: x.ruleText })}</span>{" "}
-                      <CopyButton value={`${f.name}:${x.line}:${x.col}`} label={t("review.locLabel", { loc: `${x.line}:${x.col}` })} />
+                      <CopyButton value={`${f.name}:${x.line}:${x.col}`} label={t("review.locLabel", { loc: `${f.name}:${x.line}:${x.col}` })} />
                     </>}
               </li>
             ))}
@@ -75,6 +75,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
   const batch = useRef<ReviewFile[]>([]);
   const total = useRef(0);
   const frame = useRef(0);
+  const otherRef = useRef("");
 
   const flush = useCallback(() => {
     cancelAnimationFrame(frame.current); frame.current = 0;
@@ -91,6 +92,8 @@ export function ReviewView({ core }: { core: CoreAPI }) {
     flush();
     if (e.kind === "summary") { gotSummary.current = true; setSummary(e); return; }
     busy.current = false;
+    if (otherRef.current) { setPath(otherRef.current); otherRef.current = ""; setOther(""); } // la ruta que esperaba pasa al campo, sin arrancar sola
+    if (gotSummary.current) e = { ...e, error: undefined }; // el resumen real ya cerró la revisión: un error tardío no la vuelve incompleta
     const reason = e.errorInfo?.reason ?? "";
     if (e.error && ERR_REASONS.includes(reason)) { // respaldo: un error de uso que llegó por review:done es un error de inicio
       total.current = 0; setRows([]); setFail(tr.current(reason as Key)); setState("idle"); return;
@@ -99,7 +102,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
     setState(canceling.current && !gotSummary.current ? "canceled" : "done");
   }, [flush]);
 
-  const cancelRun = useCallback((id: string) => core.reviewCancel(id).catch((e) => setFail(errorText(e))), [core]);
+  const cancelRun = useCallback((id: string) => core.reviewCancel(id).catch((e) => { if (busy.current && errInfo(e)?.reason !== "bridge.err.run_gone") setFail(errorText(e)); }), [core]);
 
   useEffect(() => {
     const off = core.onReview((e) => {
@@ -107,6 +110,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
       if (e.runId === cur.current) apply(e);
     });
     return () => {
+      canceling.current = true; // si el id aún no llegó, se cancela al llegar
       off(); cancelAnimationFrame(frame.current); frame.current = 0;
       if (busy.current && cur.current) void core.reviewCancel(cur.current).catch(() => {});
     };
@@ -114,7 +118,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
 
   const start = useCallback(async (p: string) => {
     busy.current = true; canceling.current = false; gotSummary.current = false; cur.current = null; early.current = []; batch.current = []; total.current = 0;
-    setRows([]); setSummary(null); setFail(""); setIncomplete(""); setOther(""); setOpen(new Set()); setShowClean(false); setRanPath(p.trim()); setState("running");
+    setRows([]); setSummary(null); setFail(""); setIncomplete(""); setOther(""); otherRef.current = ""; setOpen(new Set()); setShowClean(false); setRanPath(p.trim()); setState("running");
     try {
       const id = await core.reviewStart(p.trim(), "");
       cur.current = id;
@@ -130,7 +134,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
   }, [core, apply, cancelRun, t]);
 
   useInbox("review-path", (p) => {
-    if (busy.current) { setOther(p); return; }
+    if (busy.current) { otherRef.current = p; setOther(p); return; }
     setPath(p); void start(p);
   });
 
@@ -146,7 +150,7 @@ export function ReviewView({ core }: { core: CoreAPI }) {
   // Sin review:summary (cancelada o incompleta) se calcula de lo recibido; nunca da el aviso verde.
   const computed = !summary && (state === "canceled" || !!incomplete);
   const sum: ReviewSummary | null = summary ?? (computed ? {
-    runId: "", files: rows.length, skipped: rows.filter((x) => x.f.skipped).length, lines: rows.reduce((n, x) => n + x.f.lines, 0),
+    runId: "", files: rows.length, skipped: rows.filter((x) => x.f.skippedCode || x.f.skipped).length, lines: rows.reduce((n, x) => n + x.f.lines, 0),
     masked: rows.reduce<Record<string, number>>((m, x) => { for (const [k, v] of Object.entries(x.f.masked)) m[k] = (m[k] ?? 0) + v; return m; }, {}),
     findingsRule: rows.reduce((n, x) => n + x.rc, 0), findingsHeuristic: rows.reduce((n, x) => n + x.hc, 0),
   } : null);
@@ -170,9 +174,12 @@ export function ReviewView({ core }: { core: CoreAPI }) {
       {sum && (
         <Section title={`${t("review.summary")} · ${ranPath}`}>
           {sum.findingsRule > 0 ? <Notice kind="error">{t("review.sum.rule", { n: sum.findingsRule })}</Notice>
-            : sum.findingsHeuristic > 0 ? <Notice kind="warn">{t("review.sum.heur", { n: sum.findingsHeuristic })}</Notice>
-            : computed ? <Notice kind="info">{t("review.sum.noneSoFar")}</Notice>
-            : <Notice kind="ok">{t("review.sum.none")}</Notice>}
+            : sum.findingsHeuristic > 0 && <Notice kind="warn">{t("review.sum.heur", { n: sum.findingsHeuristic })}</Notice>}
+          {sum.findingsRule === 0 && sum.skipped > 0 && <Notice kind="warn">{t("review.sum.skippedNote", { n: sum.skipped })}</Notice>}
+          {sum.findingsRule === 0 && sum.findingsHeuristic === 0 && sum.skipped === 0 && (
+            sum.files === 0 ? <Notice kind="info">{t("review.sum.noFiles")}</Notice>
+              : computed ? <Notice kind="info">{t("review.sum.noneSoFar")}</Notice>
+              : <Notice kind="ok">{t("review.sum.none")}</Notice>)}
           <p>
             <Badge>{t("review.sum.files", { n: sum.files })}</Badge> <Badge>{t("review.sum.lines", { n: sum.lines })}</Badge>
             {sum.skipped > 0 && <> <Badge tone="warn">{t("review.sum.skipped", { n: sum.skipped })}</Badge></>}

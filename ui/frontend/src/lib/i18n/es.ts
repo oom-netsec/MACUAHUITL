@@ -3234,6 +3234,8 @@ export const es = {
   "review.sum.noneSoFar": "En lo revisado hasta ahí: nada a la vista",
   "review.sum.other": "marcadores no reconocidos {n}",
   "review.locLabel": "ubicación {loc}",
+  "review.sum.skippedNote": "Nada a la vista en lo revisado; {n} archivos no se revisaron (ver Estado)",
+  "review.sum.noFiles": "No había archivos que revisar",
 };
 
 export type Key = keyof typeof es;

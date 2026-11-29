@@ -75,9 +75,9 @@ test("al expandir una fila salen sus hallazgos con insignia, «y N más» y copi
   expect(screen.getByText("12:9 · 33 caracteres · cadena de alta entropía")).toBeInTheDocument();
   expect(screen.getAllByText("a la vista").length).toBeGreaterThan(0);
   expect(screen.getAllByText("revisar").length).toBeGreaterThan(0);
-  expect(screen.getByText("y 37 más para revisar · entropy")).toBeInTheDocument();
+  expect(screen.getByText("y 37 más para revisar · cadena de alta entropía")).toBeInTheDocument();
   expect(screen.getByText("y 4 más a la vista")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Copiar ubicación 7:5" }));
+  await userEvent.click(screen.getByRole("button", { name: "Copiar ubicación show_run.txt:7:5" }));
   expect(copyText).toHaveBeenCalledWith("show_run.txt:7:5");
 });
 
@@ -204,4 +204,77 @@ test("al desmontar con una revisión viva se cancela", async () => {
   await start(core);
   cleanup();
   expect(core.reviewCancel).toHaveBeenCalledWith("r1");
+});
+
+const sumOf = (o = {}) => ({ kind: "summary" as const, runId: "r1", files: 2, skipped: 0, lines: 5, masked: {}, findingsRule: 0, findingsHeuristic: 0, ...o });
+
+test("con archivos saltados y sin hallazgos no hay aviso verde: avisa cuántos no se revisaron", async () => {
+  const core = await start(setup());
+  await emit(core, sumOf({ skipped: 2 }), emptyDone);
+  expect(screen.queryByText("Nada a la vista")).toBeNull();
+  expect(screen.getByText("Nada a la vista en lo revisado; 2 archivos no se revisaron (ver Estado)")).toBeInTheDocument();
+});
+
+test("con saltados y heurísticos salen los dos avisos", async () => {
+  const core = await start(setup());
+  await emit(core, sumOf({ skipped: 1, findingsHeuristic: 3 }), emptyDone);
+  expect(screen.getByText("3 para revisar (no son fugas seguras)")).toBeInTheDocument();
+  expect(screen.getByText(/1 archivos no se revisaron/)).toBeInTheDocument();
+});
+
+test("cancelada con un archivo saltado aplica la misma regla de saltados", async () => {
+  const core = await start(setup());
+  await emit(core, file("b.bin", { skipped: "binario", skippedCode: "review.skip.binary" }));
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  await emit(core, emptyDone);
+  expect(screen.getByText(/1 archivos no se revisaron/)).toBeInTheDocument();
+  expect(screen.queryByText("Nada a la vista")).toBeNull();
+});
+
+test("un summary sin archivos es informativo, no verde", async () => {
+  const core = await start(setup());
+  await emit(core, sumOf({ files: 0 }), emptyDone);
+  expect(screen.getByText("No había archivos que revisar")).toBeInTheDocument();
+  expect(screen.queryByText("Nada a la vista")).toBeNull();
+});
+
+test("un cancel rechazado con run_gone después del done no muestra error", async () => {
+  const gone = Object.assign(new Error("ya no existe"), { cause: { code: "NotFound", reason: "bridge.err.run_gone", metadata: {} } });
+  const core = await start(setup({ reviewCancel: vi.fn(async () => { throw gone; }) }));
+  await emit(core, file("a.txt"));
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+  await emit(core, emptyDone);
+  expect(screen.queryByText("ya no existe")).toBeNull();
+});
+
+test("desmontar antes de conocer el runId cancela al llegar el id", async () => {
+  let resolve!: (id: string) => void;
+  const core = setup({ reviewStart: vi.fn(() => new Promise<string>((r) => { resolve = r; })) });
+  await start(core);
+  cleanup();
+  expect(core.reviewCancel).not.toHaveBeenCalled();
+  await act(async () => { resolve("r1"); });
+  expect(core.reviewCancel).toHaveBeenCalledWith("r1");
+});
+
+test("al terminar la revisión, la ruta que esperaba pasa al campo sin arrancar sola", async () => {
+  const core = fakeCore();
+  const view = (inbox: Record<string, { data: string; n: number }>) => (
+    <CoreContext.Provider value={core}><NavContext.Provider value={{ go: vi.fn(), inbox }}><ReviewView core={core} /></NavContext.Provider></CoreContext.Provider>
+  );
+  const { rerender } = render(view({ "review-path": { data: "/ev/uno", n: 1 } }));
+  await act(async () => {});
+  rerender(view({ "review-path": { data: "/ev/dos", n: 2 } }));
+  await act(async () => {});
+  await emit(core, sumOf({ files: 1 }), emptyDone);
+  expect(screen.queryByText(/Hay otra revisión/)).toBeNull();
+  expect(screen.getByLabelText("Ruta a revisar")).toHaveValue("/ev/dos");
+  expect(core.reviewStart).toHaveBeenCalledTimes(1);
+});
+
+test("un error en el done después del summary se ignora", async () => {
+  const core = await start(setup());
+  await emit(core, sumOf({ files: 1 }), { ...emptyDone, error: "tarde" });
+  expect(screen.queryByText(/Revisión incompleta/)).toBeNull();
+  expect(screen.getByText("Nada a la vista")).toBeInTheDocument();
 });

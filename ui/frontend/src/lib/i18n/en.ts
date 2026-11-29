@@ -3235,4 +3235,6 @@ export const en: Record<Key, string> = {
   "review.sum.noneSoFar": "In what was reviewed so far: nothing in plain sight",
   "review.sum.other": "unrecognized markers {n}",
   "review.locLabel": "location {loc}",
+  "review.sum.skippedNote": "Nothing in plain sight in what was reviewed; {n} files were not reviewed (see Status)",
+  "review.sum.noFiles": "There were no files to review",
 };
