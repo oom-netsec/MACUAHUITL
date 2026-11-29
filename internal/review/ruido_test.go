@@ -30,7 +30,7 @@ var ruido = []string{
 	"archivo /var/lib/Some/Very/LongPathName1234567890abcdef",
 	"palabra internationalizationlocalization",
 	`"password": null`,
-	"enable secret 5 <MASKED:enable-secret> y <MASKED:AbCdEfGhIjKlMnOpQrSt1234>",
+	"enable secret 5 <MASKED:enable-secret> y <MASKED:snmp-community>",
 }
 
 func TestRuidoNoSeMarca(t *testing.T) {

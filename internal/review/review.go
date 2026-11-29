@@ -89,6 +89,9 @@ func (s *Summary) Add(f File) {
 		s.Masked = map[string]int64{}
 	}
 	for k, v := range f.Masked {
+		if _, ok := s.Masked[k]; !ok && len(s.Masked) >= MaxMaskedKinds { // el resumen también acota los tipos
+			k = "other"
+		}
 		s.Masked[k] += v
 	}
 	for _, x := range f.Findings {
@@ -304,7 +307,7 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 
 // maskedKind: el tipo viene del archivo; solo cuenta con su propio nombre si tiene forma de tipo y hay lugar.
 func maskedKind(seen map[string]int64, k string) string {
-	if !kindRe.MatchString(k) {
+	if !mask.KnownKind(k) { // un tipo que mask no emite es texto del archivo
 		return "other"
 	}
 	if _, ok := seen[k]; !ok && len(seen) >= MaxMaskedKinds {
@@ -313,7 +316,6 @@ func maskedKind(seen map[string]int64, k string) string {
 	return k
 }
 
-var kindRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 var markerRe = regexp.MustCompile(`<MASKED:([^>]*)>`)
 
 // scan revisa un flujo línea a línea. limit: bytes máximos; pasado el tope el archivo se salta con too_big.
@@ -330,8 +332,8 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	var rules []Finding
 	more := 0 // hallazgos por regla que pasan del tope: van en uno final «more» con su cuenta
 	for {
-		line, err := readLine(br, MaxLineBytes)
-		if line != "" {
+		chunk, err := readLine(br, MaxLineBytes)
+		for _, line := range splitCR(chunk) {
 			f.Lines++
 			if cerr := ctx.Err(); cerr != nil {
 				return File{}, cerr
@@ -373,6 +375,23 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	}
 	f.Findings = append(rules, h.out()...)
 	return f, nil
+}
+
+// splitCR parte en líneas un trozo que trae «\r» sueltos (archivos separados solo con CR): cada uno pasa a «\n», que
+// es el fin de línea que conocen mask y las reglas ancladas. «\r\n» queda igual.
+func splitCR(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\r' && (i+1 == len(s) || s[i+1] != '\n') {
+			out = append(out, s[start:i]+"\n")
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
 }
 
 func col(line string, start int) int { return utf8.RuneCountInString(line[:start]) + 1 }

@@ -1,14 +1,30 @@
 package mask
 
 import (
-	"regexp"
 	"strings"
+	"sync"
 )
 
-var kindRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+// kinds son los tipos de marcador que mask emite: los de las reglas más los que se escriben a mano.
+var kinds = sync.OnceValue(func() map[string]bool {
+	m := map[string]bool{KindCertificate: true}
+	for _, r := range iosRules {
+		m[r.kind] = true
+	}
+	for _, k := range []string{"secret", "private-key", "psk", "snmp-community", "url-password", "token", "type7", "pki-password",
+		"user-secret", "enable-secret", "snmp-auth", "snmp-user-auth", "snmp-user-priv", "wifi-psk", "line-password", "client-password",
+		"manager-natid", "manager-regkey", "cts-pac", "transfer-password"} {
+		m[k] = true
+	}
+	return m
+})
+
+// KnownKind dice si k es un tipo de marcador que mask emite. Un «<MASKED:x>» de un archivo con otro tipo es texto del
+// archivo (puede ser el secreto mismo): quien lo muestre lo cuenta como «other».
+func KnownKind(k string) bool { return kinds()[k] }
 
 // kindOK: un tipo de marcador válido; el que viene del archivo puede traer cualquier cosa.
-func kindOK(k string) bool { return kindRe.MatchString(k) }
+func kindOK(k string) bool { return KnownKind(k) }
 
 // Span es un tramo de una línea que Line taparía: Start y Len en bytes de la línea original (sin ningún texto del
 // secreto) y Kind, el tipo del marcador <MASKED:tipo> que lo reemplazaría.

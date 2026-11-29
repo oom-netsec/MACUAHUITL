@@ -152,8 +152,10 @@ func (h *heur) line(n int64, raw string, spans []mask.Span) {
 		return
 	}
 	b := []byte(raw)
-	for _, m := range markerRe.FindAllStringIndex(raw, -1) {
-		blank(b, m[0], m[1])
+	for _, m := range markerRe.FindAllStringSubmatchIndex(raw, -1) {
+		if mask.KnownKind(raw[m[2]:m[3]]) { // un marcador falso no esconde lo que lleva dentro
+			blank(b, m[0], m[1])
+		}
 	}
 	for _, m := range sshKeyRe.FindAllSubmatchIndex(b, -1) {
 		blank(b, m[2], m[3])

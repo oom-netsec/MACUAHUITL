@@ -180,15 +180,43 @@ func TestRuidoQueLlegaAlUmbral(t *testing.T) {
 	}
 }
 
-// Un tipo visto antes del tope sigue contando con su nombre cuando reaparece.
+// Un tipo que mask emite cuenta con su nombre cada vez; los que mask no emite (texto del archivo) van todos a «other».
 func TestTipoVistoSigueContando(t *testing.T) {
 	var b strings.Builder
 	for i := 0; i < MaxMaskedKinds+5; i++ {
 		fmt.Fprintf(&b, "x <MASKED:t%d>\n", i)
 	}
-	b.WriteString("x <MASKED:t0>\n")
+	b.WriteString("x <MASKED:enable-secret>\nx <MASKED:enable-secret>\n")
 	f, err := scan(context.Background(), strings.NewReader(b.String()), "", 1<<20)
-	if err != nil || f.Masked["t0"] != 2 {
-		t.Fatalf("%v %v", err, f.Masked["t0"])
+	if err != nil || f.Masked["enable-secret"] != 2 || f.Masked["other"] != int64(MaxMaskedKinds+5) || len(f.Masked) != 2 {
+		t.Fatalf("%v %v", err, f.Masked)
+	}
+}
+
+// Re-revisión: un marcador que mask no emite (<MASKED:cisco123secreto>) no sale con su nombre (sería texto del archivo),
+// la heurística no se salta lo que va dentro de un marcador falso, y un archivo separado solo con «\r» se revisa por
+// líneas.
+func TestMarcadorFalsoYRetornoDeCarro(t *testing.T) {
+	f, err := scan(context.Background(), strings.NewReader("x <MASKED:cisco123secreto>\nx <MASKED:enable-secret>\n"), "", 1<<20)
+	if err != nil || f.Masked["cisco123secreto"] != 0 || f.Masked["other"] != 1 || f.Masked["enable-secret"] != 1 {
+		t.Fatalf("%v %v", err, f.Masked)
+	}
+	if h := heurDe(t, "api_key=\"<MASKED:x Zk3Qm9Xr7Tp2Vb5Nc8LwQ9>\"\n"); len(h) == 0 {
+		t.Error("lo de dentro de un marcador falso no se revisó")
+	}
+	g, err := scan(context.Background(), strings.NewReader("hostname R1\rsnmp-server community Publ1cStr0ng RO\r"), "ios", 1<<20)
+	if err != nil || len(g.Findings) == 0 || g.Findings[0].Rule != "snmp-community" || g.Findings[0].Line != 2 {
+		t.Fatalf("%v %+v", err, g.Findings)
+	}
+}
+
+// El resumen también acota los tipos (muchos archivos con 64 tipos cada uno no pasan del tope).
+func TestResumenAcotaTipos(t *testing.T) {
+	var s Summary
+	for i := 0; i < 200; i++ {
+		s.Add(File{Masked: map[string]int64{fmt.Sprintf("t%d", i): 1}})
+	}
+	if len(s.Masked) > MaxMaskedKinds+1 {
+		t.Fatalf("%d tipos en el resumen", len(s.Masked))
 	}
 }
