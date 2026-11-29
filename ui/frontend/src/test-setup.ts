@@ -29,3 +29,8 @@ vi.mock("@wailsio/runtime", () => {
     Window: { Close: vi.fn(sinPuente), Minimise: vi.fn(sinPuente), ToggleMaximise: vi.fn(sinPuente) },
   };
 });
+
+// jsdom no trae ResizeObserver. Varios archivos lo ponen con vi.stubGlobal y lo quitan con vi.unstubAllGlobals en su
+// afterEach, que corre antes del cleanup de Testing Library: un efecto que monta tarde (XTermPane) lo encontraba sin
+// definir con la máquina cargada. Con este de base, quitar el del archivo deja uno que no hace nada.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
