@@ -41,6 +41,7 @@ import (
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/ports"
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/prefs"
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/restore"
+	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/review"
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/scripts"
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/security"
 	"github.com/oom-netsec/MACUAHUITL/cmd/mctl/snippet"
@@ -74,6 +75,7 @@ var areas = []cli.Area{
 	prefs.Area(),
 	pack.Area(),
 	corecmd.Area(),
+	review.Area(),
 }
 
 func main() {

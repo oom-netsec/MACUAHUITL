@@ -226,4 +226,6 @@ uso: mctl <comando>
         (apaga el núcleo de forma ordenada y espera a que su proceso termine. Con trabajo en curso (ejecuciones asistidas, escuchas, capturas,
          servidores, terminales o trabajos de Patrol armados) se niega, lo lista y sale con 3 sin cortar nada. Si el núcleo no corre, avisa y sale con 0;
          core stop nunca lo arranca. Sale con 1 si vence el plazo)
+  review RUTA [--json] [--platform P]
+        (revisa una carpeta, un .zip o un archivo de evidencia antes de mandarlo a TAC: qué quedó tapado y dónde hay algo a la vista, por regla o por revisar, con archivo, línea, columna y largo; nunca imprime el texto del archivo; solo lee; --json emite un evento por línea)
   --version

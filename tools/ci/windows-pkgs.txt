@@ -144,3 +144,6 @@
 ./tools/packaging/mpack-sign
 ./ui/bridge
 ./internal/sshkey
+./internal/review
+./internal/service/review
+./cmd/mctl/review

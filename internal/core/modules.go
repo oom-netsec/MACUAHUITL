@@ -21,6 +21,7 @@ import (
 	"github.com/oom-netsec/MACUAHUITL/internal/service/metrics"
 	packsvc "github.com/oom-netsec/MACUAHUITL/internal/service/pack"
 	"github.com/oom-netsec/MACUAHUITL/internal/service/prefs"
+	"github.com/oom-netsec/MACUAHUITL/internal/service/review"
 	"github.com/oom-netsec/MACUAHUITL/internal/service/scripts"
 	"github.com/oom-netsec/MACUAHUITL/internal/service/security"
 	"github.com/oom-netsec/MACUAHUITL/internal/service/terminal"
@@ -56,6 +57,7 @@ func modules(c *Core) []service.Module {
 		inventory.Module{},
 		scripts.Module{Packs: c.packs, UserIDs: c.userIDs},
 		packsvc.Module{Store: c.packs, UserIDs: c.userIDs, ConfigDir: c.p.Config, UserPlaybooks: c.userPlaybooks, Reload: c.reloadUser},
+		review.Module{},
 	}
 }
 

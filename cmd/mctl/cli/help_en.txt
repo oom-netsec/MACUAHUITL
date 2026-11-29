@@ -225,3 +225,5 @@
         (shuts the core down in an orderly way and waits for its process to exit. With work running (assisted runs, listeners, captures,
          servers, terminals or armed Patrol jobs) it refuses, lists it and exits 3 without cutting anything. If the core is not running, it says so and
          exits 0; core stop never starts it. It exits 1 if the time runs out)
+  review PATH [--json] [--platform P]
+        (reviews a folder, a .zip or an evidence file before sending it to TAC: what was masked and where something is in the clear, by rule or to check, with file, line, column and length; never prints the file text; read-only; --json emits one event per line)

@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package macuahuitl.v1;
+
+option go_package = "github.com/oom-netsec/MACUAHUITL/gen/macuahuitl/v1;macuahuitlv1";
+
+service ReviewService {
+  // Revisa una carpeta, un .zip o un archivo. Solo lee. Manda un evento por archivo y un resumen al final.
+  rpc Review(ReviewRequest) returns (stream ReviewResponse);
+}
+
+message ReviewRequest {
+  string path = 1;      // ruta absoluta: carpeta, .zip o archivo
+  string platform = 2;  // opcional (ios-xe, asa, nx-os…); vacía = la que mask deduzca, como al capturar
+}
+
+message ReviewResponse {
+  oneof event {
+    ReviewFile file = 1;
+    ReviewSummary summary = 2;  // último evento
+  }
+}
+
+message ReviewFile {
+  string name = 1;                  // relativa a path; dentro de un zip, «trabajo.zip!/R1/show_run.txt»; saneada para mostrar
+  map<string, int64> masked = 2;    // marcadores presentes, por tipo ([a-z0-9-]{1,40}; lo demás, «other»)
+  repeated ReviewFinding findings = 3;
+  int64 lines = 4;
+  string skipped = 5;               // vacío si se revisó; si no, el motivo en el idioma de la petición
+  string skipped_code = 6;          // clave estable: review.skip.binary, too_big, zip_limit, unreadable, long_line
+}
+
+message ReviewFinding {
+  // desde 1; 0 = resumen de un grupo (length = los que faltan): de una regla heurística, o rule = "more" con
+  // confidence = "rule" (hallazgos por regla pasados del tope de 200 por archivo)
+  int64 line = 1;
+  int32 col = 2;                    // columna en runas, desde 1
+  int32 length = 3;                 // runas del tramo; el texto nunca viaja
+  string rule = 4;                  // tipo de mask (enable-secret…) o heurística (entropy, keyword)
+  string rule_text = 5;             // la regla explicada en el idioma de la petición
+  string confidence = 6;            // rule o heuristic
+}
+
+message ReviewSummary {
+  int64 files = 1;
+  int64 skipped = 2;
+  int64 lines = 3;
+  map<string, int64> masked = 4;
+  int64 findings_rule = 5;
+  int64 findings_heuristic = 6;
+}
