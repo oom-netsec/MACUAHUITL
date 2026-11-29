@@ -97,3 +97,13 @@ func TestEcoExecConTab(t *testing.T) {
 		t.Error("un pegado con demasiados Tabs se comparó")
 	}
 }
+
+// La revisión: lo que se suma por el Tab no entra en la memoria. Un valor del eco con Tab que se metiera en M₂ antes que
+// los de la línea siguiente le cambiaría el orden a la red y dejaría a la vista un espacio de una frase.
+func TestEcoConTabNoCambiaLaMemoria(t *testing.T) {
+	s := sesionTA([]paso{eq("\r\nR1#"), tec("user\tu pass\tPa55 w0rd:\r"), eq("username u password Pa55 w0rd:\r\nR1(config)#"),
+		tec("enable secret Pa55 w0rd.\r"), eq("enable secret Pa55 w0rd.\r\nR1(config)#"), eq("\r\nReply: Pa55 w0rd.\r\n")})
+	if !strings.Contains(s, "Reply: <MASKED:secret>\n") {
+		t.Errorf("%s", s)
+	}
+}
