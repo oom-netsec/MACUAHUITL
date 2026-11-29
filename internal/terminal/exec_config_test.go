@@ -56,3 +56,24 @@ func TestEspacioUnicodePartidoEnBytes(t *testing.T) {
 		}
 	}
 }
+
+// Un comando de configuración tecleado en exec con Tab (lo tecleado lleva «^I» y el eco trae la palabra completada) o
+// con un retroceso justo tras el secreto (el eco trae «\b \b»): el eco sigue siendo el de lo tecleado y se tapa como en
+// config.
+func TestComandoDeConfigEnExecConTabYRetroceso(t *testing.T) {
+	inv := "\r\n                ^\r\n% Invalid input detected at '^' marker.\r\n\r\nR1#"
+	for _, c := range []struct{ nom, tecleado, eco string }{
+		{"tab", `0" "0 ena` + "\t" + ` secret Zq7Sa1x` + "\r", `0" "0 enable secret Zq7Sa1x`},
+		{"tab con espacio", `0" "0 ena` + "\t" + `secret Zq7Sa1x` + "\r", `0" "0 enable secret Zq7Sa1x`},
+		{"dos tabs", `x" user` + "\t" + `u sec` + "\t" + `Zq7Sa1x` + "\r", `x" username u secret Zq7Sa1x`},
+		{"retroceso", `0" "0 enable secret Zq7Sa1xX` + "\x7f\r", `0" "0 enable secret Zq7Sa1xX` + "\b \b"},
+		{"retroceso nbsp", "username u password\u00a0Zq7Sa1xX\x7f\r", "username u password\u00a0Zq7Sa1xX\b \b"},
+	} {
+		for _, pr := range []string{"R1#", "R1(config)#"} {
+			s := sesionTA([]paso{eq("\r\n" + pr), tec(c.tecleado), eq(c.eco + inv), tec("show clock\r"), eq("show clock\r\n*10:00:00.000 UTC Fri Nov 28 2026\r\nR1#")})
+			if strings.Contains(s, "Zq7") || !strings.Contains(s, "show clock") {
+				t.Errorf("%s en %s:\n%s", c.nom, pr, s)
+			}
+		}
+	}
+}

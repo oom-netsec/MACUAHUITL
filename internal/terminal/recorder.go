@@ -211,7 +211,11 @@ func (r *Recorder) outLine(l string) {
 		// Command también en exec (prompt de estilo IOS) si es el eco de algo tecleado: un comando de configuración tecleado
 		// sin «conf t» trae su secreto. Solo suma tapado; los avisos del equipo tras el prompt no pasan por Command.
 		ecoTxt := strings.TrimLeft(l[len(pr):], " \t")
-		cmdOn := isConfigPrompt(pr) || cmdPrompt(pr) && r.echoOf(ecoTxt) && execOK(ecoTxt)
+		rawTxt := "" // el eco con los retrocesos aplicados (cleanLine quita «\b \b» sin borrar la letra)
+		if strings.HasPrefix(raw, pr) {
+			rawTxt = strings.TrimLeft(raw[len(pr):], " \t")
+		}
+		cmdOn := isConfigPrompt(pr) || cmdPrompt(pr) && r.ecoExec(ecoTxt, rawTxt) && execOK(ecoTxt)
 		src, echo := maskTyped(l[len(pr):], func(x string) string { return r.stream.Prompted(x, r.lastBlk) }, cmdOn)
 		echo = r.scrub(echo, len(r.sent) > 0) // S1: de aquí salen las decisiones; el corte solo cambia lo que se escribe
 		shown, vis := echo, pr
@@ -550,6 +554,27 @@ func (r *Recorder) echoOf(text string) bool {
 	}
 	for _, s := range r.sent {
 		if strings.HasPrefix(s, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// ecoExec: en exec, el eco es de lo tecleado (echoOf) también con los retrocesos del eco aplicados (raw) o si coincide
+// con lo tecleado con Tab: cada «^I» admite la palabra que el equipo completó. Solo decide cmdOn, que solo suma tapado.
+func (r *Recorder) ecoExec(text, raw string) bool {
+	if r.echoOf(text) || r.echoOf(raw) {
+		return true
+	}
+	for _, s := range append([]string{string(r.line)}, r.sent...) {
+		if !strings.Contains(s, "^I") {
+			continue
+		}
+		parts := strings.Split(s, "^I")
+		for i, p := range parts {
+			parts[i] = regexp.QuoteMeta(p)
+		}
+		if re, err := regexp.Compile(`^` + strings.Join(parts, `\S*\s?`) + `\s*$`); err == nil && re.MatchString(text) {
 			return true
 		}
 	}
