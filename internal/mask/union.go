@@ -240,6 +240,14 @@ func lineSpans(line, platform string) (string, [][2]int) {
 			sp = append(sp, quotedSpans(t)...)
 			sp = append(sp, quotedSpansQ(t, '\'')...)
 		}
+		// «% Ambiguous command:  "…"» repite lo tecleado tal cual: con una comilla desparejada adentro la lectura entre
+		// comillas se rompe; se suma la lectura por espacios del comando citado (la de Command).
+		// Solo si lo citado trae comillas propias (más de la que cierra la cita): si no, la lectura de siempre ya basta.
+		if m := citedCmd.FindStringIndex(t); m != nil && strings.Count(t[m[1]:], `"`)+strings.Count(t[m[1]:], "'") > 1 {
+			for _, s := range wordSpans(t[m[1]:]) {
+				sp = append(sp, [2]int{s[0] + m[1], s[1] + m[1]})
+			}
+		}
 		return sp
 	}
 	sp := spansOf(line)
@@ -253,6 +261,9 @@ func lineSpans(line, platform string) (string, [][2]int) {
 // («*** Output from config line N, "…"») y los ERROR:/WARNING:/INFO:. Los syslog 1110xx y las demás vías de log ya
 // los resuelve loggedSpans.
 var quotedCmdLine = regexp.MustCompile(`Output from config line|(?i:\b(?:error|warning|info):)|% (?:Ambiguous command|Invalid input detected|Unknown command)`)
+
+// citedCmd: el inicio del comando que IOS cita tal cual en su error (tras la primera comilla).
+var citedCmd = regexp.MustCompile(`% (?:Ambiguous command|Unknown command|Invalid input detected)[^"']*["']`)
 
 // CutCommand es el corte para un comando tecleado (con el bloque del prompt): s1 es lo que la cadena de reglas dejó de
 // orig; devuelve s1 con lo que Command tapa y los valores tapados (para tapar su repetición por contenido).
