@@ -58,6 +58,9 @@ func cmdKeyword(w string, noToken bool) (ok, keyed bool) {
 	return
 }
 
+// CommandKeyword dice si w es una palabra clave de Command (o una abreviatura de una): «pass», «sec», «co», «te»…
+func CommandKeyword(w string) bool { ok, _ := cmdKeyword(w, false); return ok }
+
 // noToken: en un texto citado cualquiera «token X» no es un secreto (solo lo es en un log de comandos o dentro de license smart).
 func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []string) {
 	spans, vals := commandMasks(cmd, cmdToken, noToken)
