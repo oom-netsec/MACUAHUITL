@@ -1,6 +1,9 @@
 package mask
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLineSpans(t *testing.T) {
 	var s Stream
@@ -51,4 +54,28 @@ func splitLines(s string) (o []string) {
 		o, s = append(o, s[:i]), s[i:]
 	}
 	return
+}
+
+// un marcador que ya venía en la línea más un secreto nuevo: un solo tramo, sobre el secreto nuevo
+func TestLineSpansMarcadorPrevioYSecretoNuevo(t *testing.T) {
+	var s Stream
+	raw := "snmp-server user U G v3 auth sha <MASKED:snmp-auth> priv aes 128 PrivKey123\n"
+	sp := s.LineSpans(raw)
+	if len(sp) != 1 || raw[sp[0].Start:sp[0].Start+sp[0].Len] != "PrivKey123" {
+		t.Fatalf("%+v", sp)
+	}
+}
+
+// el tipo de reserva viene del archivo si el marcador ya estaba: solo vale un tipo con forma de tipo
+func TestLineSpansTipoSaneado(t *testing.T) {
+	var s Stream
+	raw := "x <MASKED:Hunter2 \x1b]52;> y\n"
+	for _, sp := range s.LineSpans(raw) {
+		if strings.ContainsAny(sp.Kind, "H \x1b]") {
+			t.Fatalf("%q", sp.Kind)
+		}
+	}
+	if kindOK("Hunter2") || !kindOK("enable-secret") || kindOK("") || kindOK(strings.Repeat("a", 41)) {
+		t.Fatal("kindOK")
+	}
 }

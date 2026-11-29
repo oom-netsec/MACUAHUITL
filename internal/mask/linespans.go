@@ -1,6 +1,14 @@
 package mask
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+var kindRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
+
+// kindOK: un tipo de marcador válido; el que viene del archivo puede traer cualquier cosa.
+func kindOK(k string) bool { return kindRe.MatchString(k) }
 
 // Span es un tramo de una línea que Line taparía: Start y Len en bytes de la línea original (sin ningún texto del
 // secreto) y Kind, el tipo del marcador <MASKED:tipo> que lo reemplazaría.
@@ -25,7 +33,12 @@ func (s *Stream) LineSpans(raw string) []Span {
 	if len(marks) == 0 { // cambió sin marcador (p. ej. una marca de recorte): nada que reportar como tramo
 		return nil
 	}
-	kind := func(m []int) string { return strings.TrimSuffix(strings.TrimPrefix(out[m[0]:m[1]], "<MASKED:"), ">") }
+	kind := func(m []int) string {
+		if k := strings.TrimSuffix(strings.TrimPrefix(out[m[0]:m[1]], "<MASKED:"), ">"); kindOK(k) {
+			return k
+		}
+		return "other"
+	}
 	var sp []Span
 	pos, o := 0, 0 // pos en raw, o en out
 	for i := 0; i < len(marks); i++ {

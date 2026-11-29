@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -57,5 +58,27 @@ func TestCancelaALaMitadDeUnArchivoGrande(t *testing.T) {
 	_, err := scan(c, strings.NewReader(strings.Repeat("hostname R1\n", 5000)), "", 1<<30)
 	if !errors.Is(err, context.Canceled) || c.n > 12 {
 		t.Fatalf("%v tras %d consultas", err, c.n)
+	}
+}
+
+func TestTiposDeMarcadorSaneados(t *testing.T) {
+	evil := "<MASKED:Hunter2 \x1b]52;c;ZXZpbA==\a>\n"
+	f, err := scan(context.Background(), strings.NewReader(evil), "", 1<<30)
+	if err != nil || len(f.Masked) != 1 || f.Masked["other"] != 1 {
+		t.Fatalf("%v %+v", err, f.Masked)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", f), "Hunter2") {
+		t.Fatal("el texto del archivo salió")
+	}
+}
+
+func TestTiposDeMarcadorAcotados(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 100000; i++ {
+		fmt.Fprintf(&b, "<MASKED:t%d>\n", i)
+	}
+	f, err := scan(context.Background(), strings.NewReader(b.String()), "", 1<<30)
+	if err != nil || len(f.Masked) > MaxMaskedKinds+1 || f.Masked["other"] == 0 {
+		t.Fatalf("%v %d", err, len(f.Masked))
 	}
 }

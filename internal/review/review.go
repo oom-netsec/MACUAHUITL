@@ -41,6 +41,7 @@ var (
 	MaxFileBytes   int64 = 256 << 20
 	MaxZipTotal    int64 = 2 << 30
 	MaxZipEntries        = 10000
+	MaxMaskedKinds       = 64      // tipos distintos de marcador por archivo; el resto suma en «other»
 	MaxLineBytes         = 1 << 20 // una línea más larga salta el archivo
 	MaxZipRatio    int64 = 200
 	MaxRuleFinds         = 200
@@ -291,6 +292,18 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 	}
 }
 
+// maskedKind: el tipo viene del archivo; solo cuenta con su propio nombre si tiene forma de tipo y hay lugar.
+func maskedKind(seen map[string]int64, k string) string {
+	if !kindRe.MatchString(k) {
+		return "other"
+	}
+	if _, ok := seen[k]; !ok && len(seen) >= MaxMaskedKinds {
+		return "other"
+	}
+	return k
+}
+
+var kindRe = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 var markerRe = regexp.MustCompile(`<MASKED:([^>]*)>`)
 
 // scan revisa un flujo línea a línea. limit: bytes máximos; pasado el tope el archivo se salta con too_big.
@@ -314,7 +327,7 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 				return File{}, cerr
 			}
 			for _, m := range markerRe.FindAllStringSubmatch(line, -1) {
-				f.Masked[m[1]]++
+				f.Masked[maskedKind(f.Masked, m[1])]++
 			}
 			spans := st.LineSpans(line)
 			for _, s := range spans {
