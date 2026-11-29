@@ -32,3 +32,21 @@ func init() {
 		"review.rule.keyword":        e("valor junto a key, secret, password o token en un formato que mask no conoce: revísalo", "value next to key, secret, password or token in a format mask does not know: check it"),
 	})
 }
+
+// Salida de `mctl review`.
+func init() {
+	e := func(es, en string, args ...string) entry { return entry{Es: es, En: en, Args: args} }
+	add(map[string]entry{
+		"mctl.flag.review.json":     e("salida JSON, un evento por línea", "JSON output, one event per line"),
+		"mctl.flag.review.platform": e("plataforma (ios-xe, asa, nx-os…); vacía = la que mask deduzca", "platform (ios-xe, asa, nx-os…); empty = the one mask infers"),
+		"mctl.review.usage":         e("uso: mctl review RUTA [--json] [--platform P]", "usage: mctl review PATH [--json] [--platform P]"),
+		"mctl.review.file":          e("{name}  {lines} líneas", "{name}  {lines} lines", "name", "lines"),
+		"mctl.review.masked":        e("  tapado: {list}", "  masked: {list}", "list"),
+		"mctl.review.skipped":       e("{name}  saltado ({code}): {reason}", "{name}  skipped ({code}): {reason}", "name", "code", "reason"),
+		"mctl.review.rule":          e("regla", "rule"),
+		"mctl.review.heuristic":     e("revisar", "check"),
+		"mctl.review.finding":       e("  {name}:{line}:{col} {rule} ({conf}) largo {length}", "  {name}:{line}:{col} {rule} ({conf}) length {length}", "name", "line", "col", "rule", "conf", "length"),
+		"mctl.review.more":          e("  {name} {rule} ({conf}): y {n} más", "  {name} {rule} ({conf}): and {n} more", "name", "rule", "conf", "n"),
+		"mctl.review.summary":       e("{files} archivos, {skipped} saltados, {lines} líneas; a la vista: {rule} por regla, {heur} por revisar", "{files} files, {skipped} skipped, {lines} lines; in the clear: {rule} by rule, {heur} to check", "files", "skipped", "lines", "rule", "heur"),
+	})
+}
