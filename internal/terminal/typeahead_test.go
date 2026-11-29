@@ -33,7 +33,7 @@ func sesionTA(pasos []paso) string {
 func porByte(s string) []paso {
 	var out []paso
 	for _, c := range []byte(s) {
-		out = append(out, eq(string(c)))
+		out = append(out, eq(string([]byte{c}))) // el byte tal cual: string(c) lo haría runa (0xC2 → «Â»)
 	}
 	return out
 }
