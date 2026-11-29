@@ -95,6 +95,7 @@ type Recorder struct {
 	eshift     bool            // el eco empezó con «$» (IOS lo desplaza): su texto es un trozo de la línea, no su comienzo
 	cont       bool            // el eco enmascarado quedó partido (se sigue tecleando): lo que siga hasta el prompt es su resto
 	cfg        bool            // el último prompt visto es de modo config (lo tecleado ahí lleva abreviaturas: mask.Command)
+	execCmd    bool            // el último prompt es de exec de estilo IOS: Command también, salvo si la 1.ª palabra es una clave (execOK)
 	cfgOK      bool            // hay prompt conocido para lo que se teclea; si no, se tapa como en config
 	hidden     bool            // lo tecleado es una contraseña: no se graba
 	echoPr     string          // prompt de secreto que se contestó (tecleando o SecretSent): lo que el equipo devuelva tras él en esa línea es el secreto
@@ -202,14 +203,19 @@ func (r *Recorder) outLine(l string) {
 		r.setPrompt(pr)
 		// El eco también pasa por scrub: lo que ya se tapó al teclear se tapa en el eco aunque la línea se haya
 		// desplazado («R1(config)#$min GRP v3 auth sha X …») y las reglas no la reconozcan.
-		src, echo := maskTyped(l[len(pr):], func(x string) string { return r.stream.Prompted(x, r.lastBlk) }, isConfigPrompt(pr))
+		// Command también en exec (prompt de estilo IOS) si es el eco de algo tecleado: un comando de configuración tecleado
+		// sin «conf t» trae su secreto. Solo suma tapado; los avisos del equipo tras el prompt no pasan por Command.
+		ecoTxt := strings.TrimLeft(l[len(pr):], " \t")
+		cmdOn := isConfigPrompt(pr) || cmdPrompt(pr) && r.echoOf(ecoTxt) && execOK(ecoTxt)
+		src, echo := maskTyped(l[len(pr):], func(x string) string { return r.stream.Prompted(x, r.lastBlk) }, cmdOn)
 		echo = r.scrub(echo, len(r.sent) > 0) // S1: de aquí salen las decisiones; el corte solo cambia lo que se escribe
 		shown, vis := echo, pr
-		if isConfigPrompt(pr) {
-			// Un eco desplazado con «#» o «>» se lee como un prompt largo: lo que sobra del primero es eco.
+		if cmdOn {
 			sh := ""
-			if i := strings.IndexAny(pr, "#>"); i >= 0 && i < len(pr)-1 {
-				vis, sh = pr[:i+1], pr[i+1:]
+			if isConfigPrompt(pr) { // un eco desplazado con «#» o «>» se lee como un prompt largo: lo que sobra del primero es eco
+				if i := strings.IndexAny(pr, "#>"); i >= 0 && i < len(pr)-1 {
+					vis, sh = pr[:i+1], pr[i+1:]
+				}
 			}
 			shown = r.hide(sh+src, sh+echo)
 		}
@@ -253,7 +259,7 @@ func (r *Recorder) outLine(l string) {
 				match, done = r.echoMatch(r.eacc)
 			}
 			r.epart = match && !done
-			if match && isConfigPrompt(pr) {
+			if match && cmdPrompt(pr) {
 				cover = r.echoCover("", r.eacc)
 				if cover >= 0 {
 					cover += len(l) - len(r.eacc)
@@ -484,11 +490,14 @@ func (r *Recorder) echoMatch(x string) (match, done bool) {
 // desde el desplazamiento que devuelve (0 = entero); -1 si no cae en ninguno. Con el eco desplazado el trozo es un
 // pedazo cualquiera de la línea. Los cortes solo agregan tapado.
 func (r *Recorder) echoCover(prev, piece string) int {
-	if r.cfgOK && !r.cfg { // como lo tecleado: Command solo actúa en modo config
+	if r.cfgOK && !r.cfg && !r.execCmd { // como lo tecleado: Command solo actúa con un prompt de config o de exec de estilo IOS
 		return -1
 	}
 	best := -1
 	for _, s := range append(r.esent[:len(r.esent):len(r.esent)], string(r.line)) {
+		if r.cfgOK && !r.cfg && !execOK(s) {
+			continue
+		}
 		pos := -1
 		if r.eshift {
 			if i := strings.Index(s, prev+piece); i >= 0 {
@@ -566,7 +575,7 @@ func (r *Recorder) typedLine(line string, loose bool) string {
 	if loose {
 		f = r.typed.TypedLoose
 	}
-	cfg := loose || !r.cfgOK || r.cfg
+	cfg := loose || !r.cfgOK || r.cfg || r.execCmd && execOK(line)
 	line, m := maskTyped(line, f, cfg)
 	// Un Tab (se graba como «^I») hace que el equipo complete palabras que las reglas no ven: desde el primero se tapa todo.
 	if i := strings.Index(m, "^I"); i >= 0 {
@@ -737,11 +746,23 @@ func replaceWord(l, v string) string {
 // setPrompt toma el bloque y el modo (config o no) de un prompt visto.
 func (r *Recorder) setPrompt(pr string) {
 	r.setPromptBlock(blockOfPrompt(pr))
-	r.cfg, r.cfgOK = isConfigPrompt(pr), true
+	r.cfg, r.execCmd, r.cfgOK = isConfigPrompt(pr), cmdPrompt(pr) && !isConfigPrompt(pr), true
 	if r.blk2 = r.lastBlk; strings.Contains(pr, "(config-keychain)") {
 		r.blk2 = "keychain"
 	}
 }
+
+// execOK: en exec, Command solo actúa si la primera palabra no es una clave. En un comando de configuración tecleado sin
+// «conf t» la clave nunca va primero («enable secret X», «username u password X»), y las abreviaturas de exec que lo
+// parecen («co ru st», «te mon») son el comando, no un secreto.
+func execOK(line string) bool {
+	f := strings.Fields(line)
+	return len(f) == 0 || !mask.CommandKeyword(f[0])
+}
+
+// cmdPrompt: lo tecleado tras este prompt pasa también por Command: config y exec de estilo IOS («R1#», «R1>»,
+// «asa#»). No en AireOS («(Cisco Controller) >»), donde los «config …» de exec llevan prosa (description) y formas propias.
+func cmdPrompt(pr string) bool { return isConfigPrompt(pr) || !strings.HasPrefix(pr, "(") }
 
 // isConfigPrompt: el prompt es de modo config o de un submodo («R1(config-if)#», «(Cisco Controller) config>»).
 func isConfigPrompt(pr string) bool {
