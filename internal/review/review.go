@@ -93,7 +93,11 @@ func (s *Summary) Add(f File) {
 	}
 	for _, x := range f.Findings {
 		if x.Confidence == ConfRule {
-			s.FindingsRule++
+			if x.Rule == "more" { // los que pasan del tope: la cuenta va en Length
+				s.FindingsRule += int64(x.Length)
+			} else {
+				s.FindingsRule++
+			}
 		} else if x.Line > 0 {
 			s.FindingsHeuristic++
 		} else {

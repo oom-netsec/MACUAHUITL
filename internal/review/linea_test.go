@@ -82,3 +82,19 @@ func TestTiposDeMarcadorAcotados(t *testing.T) {
 		t.Fatalf("%v %d", err, len(f.Masked))
 	}
 }
+
+func TestResumenSumaElMore(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 250; i++ {
+		b.WriteString("enable secret 5 $1$abcd$Zq7secretoNoVisible\n")
+	}
+	f, err := scan(context.Background(), strings.NewReader(b.String()), "ios", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Summary
+	s.Add(f)
+	if s.FindingsRule != 250 {
+		t.Fatalf("%d", s.FindingsRule)
+	}
+}
