@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,10 +28,14 @@ type fakeStream struct {
 	ctx    context.Context
 	out    []*v1.ReviewResponse
 	onSend func(n int)
+	fail   error
 }
 
 func (f *fakeStream) Context() context.Context { return f.ctx }
 func (f *fakeStream) Send(r *v1.ReviewResponse) error {
+	if f.fail != nil {
+		return f.fail
+	}
 	f.out = append(f.out, r)
 	if f.onSend != nil {
 		f.onSend(len(f.out))
@@ -138,5 +143,14 @@ func TestCancelacionSinError(t *testing.T) {
 	}
 	if len(st.out) >= 6 || st.out[len(st.out)-1].GetSummary() != nil {
 		t.Fatalf("no cortó: %d", len(st.out))
+	}
+}
+
+// un error de Send con el contexto vivo no es una cancelación: se devuelve.
+func TestErrorDeEnvioSeDevuelve(t *testing.T) {
+	st := &fakeStream{ctx: t.Context(), fail: errors.New("tubería rota")}
+	err := (&svc{d: servicetest.New(t)}).Review(&v1.ReviewRequest{Path: carpeta(t)}, st)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("%v", err)
 	}
 }

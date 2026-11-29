@@ -50,8 +50,11 @@ func (s *svc) Review(r *v1.ReviewRequest, st v1.ReviewService_ReviewServer) erro
 	})
 	s.d.Audit("review.run", p, fmt.Sprintf("files=%d skipped=%d lines=%d findings_rule=%d findings_heuristic=%d",
 		sum.Files, sum.Skipped, sum.Lines, sum.FindingsRule, sum.FindingsHeuristic))
-	if sendErr != nil || ctx.Err() != nil { // el cliente cerró el stream: termina sin error
+	if st.Context().Err() != nil { // el cliente cerró el stream: termina sin error
 		return nil
+	}
+	if sendErr != nil { // el envío falló con el cliente aún ahí: no es una cancelación
+		return service.ErrFrom(ctx, codes.Unavailable, sendErr)
 	}
 	if err != nil {
 		return service.ErrFrom(ctx, codes.Internal, err)

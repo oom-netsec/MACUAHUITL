@@ -38,14 +38,19 @@ func run(c *cli.Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	var summary bool
 	for {
 		r, err := st.Recv()
 		if err == io.EOF {
+			if !summary {
+				return cli.Err("mctl.review.no_summary")
+			}
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		summary = summary || r.GetSummary() != nil
 		if asJSON {
 			b, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(r)
 			if err != nil {

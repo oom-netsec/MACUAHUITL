@@ -59,3 +59,10 @@ func init() {
 		"review.skip.long_line": e("línea de más de 1 MiB: el archivo no se revisa", "line longer than 1 MiB: file not reviewed"),
 	})
 }
+
+func init() {
+	e := func(es, en string, args ...string) entry { return entry{Es: es, En: en, Args: args} }
+	add(map[string]entry{
+		"mctl.review.no_summary": e("la revisión terminó sin resumen: el resultado está incompleto", "the review ended without a summary: the result is incomplete"),
+	})
+}
