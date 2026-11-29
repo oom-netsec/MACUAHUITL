@@ -32,7 +32,7 @@ func TestLineaLargaNoEsCuadratica(t *testing.T) {
 	if err != nil || f.SkippedCode != "" {
 		t.Fatalf("%v %+v", err, f.SkippedCode)
 	}
-	if calls > 2*HeurPerGroup {
+	if calls != HeurPerGroup { // una por ubicación guardada: ni de más (cuadrático) ni de menos (sin columna)
 		t.Fatalf("col se calculó %d veces", calls)
 	}
 	last := f.Findings[len(f.Findings)-1]
@@ -132,5 +132,63 @@ func TestZipDiezMilExactas(t *testing.T) {
 	got, sum := collect(t, p)
 	if len(got) != MaxZipEntries || sum.Skipped != 0 {
 		t.Fatalf("%d archivos, %d saltados", len(got), sum.Skipped)
+	}
+}
+
+func heurDe(t *testing.T, txt string) []Finding {
+	t.Helper()
+	f, err := scan(context.Background(), strings.NewReader(txt), "", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []Finding
+	for _, x := range f.Findings {
+		if x.Confidence == ConfHeuristic {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// Entradas que sí llegan al umbral de entropía (las de las pruebas de ruido quedaban por debajo): cada filtro se ve.
+func TestRuidoQueLlegaAlUmbral(t *testing.T) {
+	for _, l := range []string{"id 01234567-89ab-cdef-0123-456789abcdef", "uplink TwentyFiveGigE1/0/48.4093 up",
+		"hash 0123456789abcdef0123456789abcdef", "palabra thequickbrownfxjumpsvlazydg", "bucket tokens: 1250.75"} {
+		if h := heurDe(t, l+"\n"); len(h) != 0 {
+			t.Errorf("%q: %+v", l, h)
+		}
+	}
+	// A igual entropía, el orden es el de aparición: líneas 1 a 5 y uno «y 1 más».
+	h := heurDe(t, strings.Repeat("serial Zk3Qm9Xr7Tp2Vb5Nc8Lw\n", 6))
+	if len(h) != HeurPerGroup+1 || h[HeurPerGroup].Line != 0 || h[HeurPerGroup].Length != 1 {
+		t.Fatalf("%+v", h)
+	}
+	for i := 0; i < HeurPerGroup; i++ {
+		if h[i].Line != int64(i+1) {
+			t.Fatalf("orden: %+v", h)
+		}
+	}
+	// Dos hallazgos en la misma línea, con multibyte delante: columnas exactas en runas.
+	var cols []int
+	for _, x := range heurDe(t, "ñ \"api_key\": \"Zk3Qm9Xr7Tp2Vb5Nc8LwRf\" é \"db_password\": \"Pq8Lm2Xv9Rt4Wz7Bn3Kc\"\n") {
+		if x.Rule == "keyword" && x.Line == 1 {
+			cols = append(cols, x.Col)
+		}
+	}
+	if len(cols) != 2 || cols[0] != 15 || cols[1] != 57 {
+		t.Fatalf("columnas %v", cols)
+	}
+}
+
+// Un tipo visto antes del tope sigue contando con su nombre cuando reaparece.
+func TestTipoVistoSigueContando(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < MaxMaskedKinds+5; i++ {
+		fmt.Fprintf(&b, "x <MASKED:t%d>\n", i)
+	}
+	b.WriteString("x <MASKED:t0>\n")
+	f, err := scan(context.Background(), strings.NewReader(b.String()), "", 1<<20)
+	if err != nil || f.Masked["t0"] != 2 {
+		t.Fatalf("%v %v", err, f.Masked["t0"])
 	}
 }

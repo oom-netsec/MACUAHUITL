@@ -144,9 +144,9 @@ func TestTooBigYEnlaces(t *testing.T) {
 	MaxFileBytes = 10
 	write(t, d, "g.txt", strings.Repeat("a", 11))
 	write(t, d, "ok.txt", strings.Repeat("a", 10))
-	os.Symlink("/etc/passwd", filepath.Join(d, "ln"))
+	enlace := os.Symlink("/etc/passwd", filepath.Join(d, "ln")) == nil // en Windows sin privilegio no hay enlace
 	got, _ := collect(t, d)
-	if got["g.txt"].SkippedCode != SkipTooBig || got["ok.txt"].SkippedCode != "" || got["ln"].SkippedCode != SkipUnreadable {
+	if got["g.txt"].SkippedCode != SkipTooBig || got["ok.txt"].SkippedCode != "" || enlace && got["ln"].SkippedCode != SkipUnreadable {
 		t.Fatalf("%+v", got)
 	}
 }
