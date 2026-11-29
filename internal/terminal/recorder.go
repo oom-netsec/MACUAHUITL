@@ -191,6 +191,7 @@ func (r *Recorder) outLine(l string) {
 	cover := -1             // desde dónde la línea cae dentro del secreto de lo tecleado (eco partido); solo agrega tapado
 	var memo []string       // la memoria con la que la red por contenido tapó esta línea (para la suma final)
 	pfx, mfrag := "", false // el prompt (la suma no lo toca) y el frag de la red
+	cmdSrc := ""            // el eco (sin el prompt) al que se le suma el corte de Command al grabar
 	if r.epart && l != "" && !equipoMsg(l) {
 		if match, done := r.echoMatch(r.eacc + l); match {
 			cover = r.echoCover(r.eacc, l)
@@ -211,8 +212,17 @@ func (r *Recorder) outLine(l string) {
 		// Command también en exec (prompt de estilo IOS) si es el eco de algo tecleado: un comando de configuración tecleado
 		// sin «conf t» trae su secreto. Solo suma tapado; los avisos del equipo tras el prompt no pasan por Command.
 		ecoTxt := strings.TrimLeft(l[len(pr):], " \t")
+		rawTxt := "" // el eco con los retrocesos aplicados (cleanLine quita «\b \b» sin borrar la letra)
+		if strings.HasPrefix(raw, pr) {
+			rawTxt = strings.TrimLeft(raw[len(pr):], " \t")
+		}
 		cmdOn := isConfigPrompt(pr) || cmdPrompt(pr) && r.echoOf(ecoTxt) && execOK(ecoTxt)
 		src, echo := maskTyped(l[len(pr):], func(x string) string { return r.stream.Prompted(x, r.lastBlk) }, cmdOn)
+		if !cmdOn && cmdPrompt(pr) && execOK(ecoTxt) && r.ecoExec(ecoTxt, rawTxt) {
+			// El eco de lo tecleado con Tab o con un retroceso: Command solo sobre lo que se graba (cmdSrc), sin tocar la
+			// memoria ni el estado (meter sus valores en M₂ cambiaría lo que la red tapa después).
+			cmdSrc = src
+		}
 		echo = r.scrub(echo, len(r.sent) > 0) // S1: de aquí salen las decisiones; el corte solo cambia lo que se escribe
 		shown, vis := echo, pr
 		if cmdOn {
@@ -321,9 +331,17 @@ func (r *Recorder) outLine(l string) {
 	} else {
 		// La suma de la memoria va solo en lo que se graba y en lo que >>> muestra (donde solo tapa más): las decisiones
 		// siguen con la línea de siempre.
-		sum := memoSuma(out, pfx, mfrag, memo)
+		grabar := func(out string) string { // la suma de la memoria y, si toca, el corte de Command del eco con Tab o retroceso
+			sum := memoSuma(out, pfx, mfrag, memo)
+			if cmdSrc != "" && strings.HasPrefix(sum, pfx) {
+				c, _ := mask.CutCommand(r.blk2, cmdSrc, sum[len(pfx):])
+				sum = pfx + c
+			}
+			return sum
+		}
+		sum := grabar(out)
 		if o := r.matchEcho(raw, out, sum); o != out {
-			out, sum = o, memoSuma(o, pfx, mfrag, memo)
+			out, sum = o, grabar(o)
 		}
 		r.lastOut, r.lastSum = out, sum
 		r.emit(r.pendAt.Format(stamp) + " " + sum + "\n")
@@ -550,6 +568,37 @@ func (r *Recorder) echoOf(text string) bool {
 	}
 	for _, s := range r.sent {
 		if strings.HasPrefix(s, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// shortcut: un pegado con muchos Tabs o una línea muy larga no se compara con Tab (el regex costaría segundos con el grabador
+// bloqueado): queda como antes, sin Command en exec; subir los topes si aparece en la práctica.
+const (
+	ecoTabsMax = 16
+	ecoTabMax  = 1024
+)
+
+// ecoExec: en exec, el eco es de lo tecleado (echoOf) también con los retrocesos del eco aplicados (raw) o si coincide
+// con lo tecleado con Tab: cada «^I» admite la palabra que el equipo completó. Solo decide el corte que se suma al grabar.
+func (r *Recorder) ecoExec(text, raw string) bool {
+	if r.echoOf(text) || r.echoOf(raw) {
+		return true
+	}
+	if len(text) > ecoTabMax {
+		return false
+	}
+	for _, s := range r.sent { // el eco con prompt llega tras el Enter: lo tecleado ya está en sent
+		if n := strings.Count(s, "^I"); n == 0 || n > ecoTabsMax || len(s) > ecoTabMax {
+			continue
+		}
+		parts := strings.Split(s, "^I")
+		for i, p := range parts {
+			parts[i] = regexp.QuoteMeta(p)
+		}
+		if re, err := regexp.Compile(`^` + strings.Join(parts, `\S*\s?`) + `\s*$`); err == nil && (re.MatchString(text) || raw != "" && len(raw) <= ecoTabMax && re.MatchString(raw)) {
 			return true
 		}
 	}
