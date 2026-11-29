@@ -69,9 +69,9 @@ export type TransferRunEvent =
   | ({ kind: "finished" } & TransferFinished);
 
 // Fase 45b (#196): una transferencia de un servidor abierto o cerrado hace menos de 10 min.
-export interface TransferRejection { serverId: string; ip: string; protocol: string; cause: string; name: string; count: number; first: number; last: number; reason: string; reasonCode: string } // ip sin puerto; first/last en unix ms; name vacío si el rechazo fue antes de pedir archivo
+export interface TransferRejection { serverId: string; ip: string; protocol: string; cause: string; name: string; count: number; first: number; last: number; reason: string; reasonCode: string; subprotocol?: string } // ip sin puerto; first/last en unix ms; name vacío si el rechazo fue antes de pedir archivo
 export interface TransferSessions { sessions: TransferSession[]; rejections: TransferRejection[] }
-export interface TransferSession { id: string; serverId: string; client: string; name: string; direction: "in" | "out"; protocol: string; bytes: number; total: number; bytesPerSec: number; started: number; ended: number; state: "active" | "done" | "failed"; error?: string; errorCode?: string } // total 0 = desconocido; client llega como IP:puerto; started/ended en unix ms, ended 0 = sigue activa
+export interface TransferSession { id: string; serverId: string; client: string; name: string; direction: "in" | "out"; protocol: string; bytes: number; total: number; bytesPerSec: number; started: number; ended: number; state: "active" | "done" | "failed"; error?: string; errorCode?: string; subprotocol?: string } // total 0 = desconocido; client llega como IP:puerto; started/ended en unix ms, ended 0 = sigue activa
 
 export interface TransferAPI {
   transferServe(p: TransferServeParams): Promise<string>;

@@ -24,7 +24,7 @@ export const splitList = (s: string) => s.split(/[\s,;]+/).filter(Boolean);
 // Rutas: sin cortar en el espacio («C:\Users\Juan Pérez\…» es una sola ruta); coma, punto y coma o salto de línea.
 export const splitPaths = (s: string) => s.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
 
-export interface ServeForm { proto: TransferProto; any: boolean; listen: string; port: string; write: boolean; recvDir: string; fromDir: string; files: string; allow: string; minutes: string }
+export interface ServeForm { proto: TransferProto; any: boolean; listen: string; port: string; write: boolean; recvDir: string; fromDir: string; files: string; allow: string; minutes: string; passiveMin?: string; passiveMax?: string }
 
 // Primer problema del formulario (clave de i18n) o null. El puerto bajo lo decide el bind del núcleo, no la UI.
 export function serveProblem(f: ServeForm): Key | null {
@@ -33,6 +33,8 @@ export function serveProblem(f: ServeForm): Key | null {
   if (!f.any && !f.listen) return "transfer.err.listen";
   const port = Number(f.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return "transfer.err.port";
+  const [a, b] = [f.passiveMin?.trim() ?? "", f.passiveMax?.trim() ?? ""]; // rango pasivo de FTP: los dos o ninguno
+  if ((a || b) && !(/^\d+$/.test(a) && /^\d+$/.test(b) && Number(a) >= 1 && Number(b) <= 65535 && Number(a) <= Number(b))) return "transfer.err.passive";
   if (!f.write && !f.fromDir && splitPaths(f.files).length === 0) return "transfer.err.nothing";
   if (!splitList(f.allow).every(isIP)) return "transfer.err.allow";
   const none = splitList(f.allow).length === 0;

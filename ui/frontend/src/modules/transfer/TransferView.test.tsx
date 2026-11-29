@@ -16,9 +16,12 @@ const ready = (o: Partial<TransferReady> = {}): TransferReady => ({
   serverId: "s1", protocol: "tftp", listening: "192.0.2.10:6969", hint: "", user: "", password: "", fingerprints: null, recvDir: "", fromDir: "/srv/img", files: ["c4.bin"], ...o,
 });
 
-async function openServer(core: ReturnType<typeof setup>, dir = "/srv/img") {
+// Marca el protocolo (idempotente: una casilla ya marcada no se desmarca).
+const pick = async (name = "TFTP") => { const c = screen.getByRole("checkbox", { name }); if (!(c as HTMLInputElement).checked) await userEvent.click(c); };
+async function openServer(core: ReturnType<typeof setup>, dir = "/srv/img", ...protos: string[]) {
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  for (const p of protos.length ? protos : ["TFTP"]) await pick(p);
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), dir);
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
   return core;
@@ -26,7 +29,8 @@ async function openServer(core: ReturnType<typeof setup>, dir = "/srv/img") {
 
 test("el formulario inválido no abre nada y el válido usa el puerto estándar por omisión", async () => {
   const core = setup();
-  expect(screen.getByRole("button", { name: "Abrir servidor" })).toBeDisabled(); // sin IP ni carpeta o archivos
+  expect(screen.getByRole("button", { name: "Abrir servidor" })).toBeDisabled(); // sin protocolo, IP ni carpeta o archivos
+  for (const n of ["TFTP", "FTP", "SSH (SCP/SFTP)", "HTTP"]) expect(screen.getByRole("checkbox", { name: n })).not.toBeChecked();
   expect(core.transferServe).not.toHaveBeenCalled();
   await openServer(core);
   expect(core.transferServe).toHaveBeenCalledWith({
@@ -34,16 +38,17 @@ test("el formulario inválido no abre nada y el válido usa el puerto estándar 
   });
 });
 
-test("el puerto cambia con el protocolo y uno fuera de rango se rechaza", async () => {
+test("cada protocolo marcado trae su puerto estándar y uno fuera de rango se rechaza diciendo de cuál es", async () => {
   const core = setup();
-  await userEvent.selectOptions(screen.getByLabelText("Protocolo"), "scp");
-  expect(screen.getByLabelText("Puerto")).toHaveValue(22);
+  await pick("SSH (SCP/SFTP)");
+  expect(screen.getByLabelText("Puerto SSH (SCP/SFTP)")).toHaveValue(22);
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
-  await userEvent.clear(screen.getByLabelText("Puerto"));
-  await userEvent.type(screen.getByLabelText("Puerto"), "0");
+  await userEvent.clear(screen.getByLabelText("Puerto SSH (SCP/SFTP)"));
+  await userEvent.type(screen.getByLabelText("Puerto SSH (SCP/SFTP)"), "0");
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("entre 1 y 65535");
+  expect(await screen.findByRole("alert")).toHaveTextContent("SSH (SCP/SFTP): El puerto debe estar entre 1 y 65535");
+  expect(screen.getByLabelText("Puerto SSH (SCP/SFTP)").closest("details")!.open).toBe(true);
   expect(core.transferServe).not.toHaveBeenCalled();
 });
 
@@ -128,11 +133,11 @@ test("el puerto estándar negado por el sistema muestra la orden de sysctl para 
     cause: { code: "FailedPrecondition", reason: "fileserve.err.port_denied", metadata: { port: "69", min_port: "21", cmd } },
   });
   const core = await openServer(setup({ transferServe: vi.fn(async () => { throw denied; }) }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Linux no deja abrir el puerto 69");
+  expect(await screen.findByRole("alert")).toHaveTextContent("TFTP · 69: Linux no deja abrir el puerto 69");
   expect(screen.getByText(cmd)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Copiar/ }));
   expect(core.copyText).toHaveBeenCalledWith(cmd);
-  expect(screen.getByLabelText("Puerto")).not.toBeDisabled(); // se puede elegir otro puerto en lugar de aplicar la orden
+  expect(screen.getByLabelText("Puerto TFTP")).not.toBeDisabled(); // se puede elegir otro puerto en lugar de aplicar la orden
   // Un intento siguiente que falla por otra causa no deja la orden vieja a la vista.
   vi.mocked(core.transferServe).mockRejectedValueOnce(new Error("puerto en uso"));
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
@@ -147,6 +152,8 @@ test("el bind negado llega por el evento de cierre (StartServer es un stream) y 
   expect(await screen.findByRole("alert")).toHaveTextContent("Linux no deja abrir el puerto 69");
   expect(screen.getByText(cmd)).toBeInTheDocument();
   // Solo el error de puerto negado trae orden para copiar: otro motivo con metadata.cmd no la muestra.
+  vi.mocked(core.transferServe).mockResolvedValueOnce("r2");
+  await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
   act(() => core.emitTransfer({ runId: "r2", done: true, error: "otra cosa", errorInfo: { code: "Internal", reason: "fileserve.err.otro", metadata: { cmd: "rm -rf /" } } }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("otra cosa"));
   expect(screen.queryByText("rm -rf /")).toBeNull();
@@ -349,6 +356,7 @@ test("0.0.0.0 solo se ofrece como la opción final «Todas las interfaces»; ele
   expect(opts[0]).toHaveTextContent("Todas las interfaces (0.0.0.0)");
   expect(screen.getAllByRole("option").at(-1)).toBe(opts[0]); // la opción final
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
+  await pick();
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "Todas las interfaces (0.0.0.0)");
   expect(screen.getByText(/Cualquier equipo de las redes conectadas/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
@@ -363,6 +371,7 @@ test("recibir por TFTP exige la lista de IP y avisa que en UDP no autentica", as
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   await userEvent.click(screen.getByRole("radio", { name: "Recibir archivos del equipo" }));
   expect(screen.getAllByText(/En UDP la lista de IP no autentica/).length).toBeGreaterThan(0);
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
@@ -382,21 +391,22 @@ test("la carpeta de recepción avisa de lo que no se acepta", async () => {
 
 test("la compatibilidad con IOS antiguo está apagada por omisión, se explica y se envía a pedido", async () => {
   const core = setup();
-  await userEvent.selectOptions(screen.getByLabelText("Protocolo"), "scp");
+  expect(screen.queryByLabelText("Compatibilidad con IOS antiguo")).toBeNull(); // sin SSH marcado no se ve
+  await pick("SSH (SCP/SFTP)");
   const box = screen.getByLabelText("Compatibilidad con IOS antiguo");
   expect(box).not.toBeChecked();
   expect(screen.getByText(/aes128-cbc, 3des-cbc, diffie-hellman-group14-sha1, hmac-sha1 y ssh-rsa/)).toBeInTheDocument();
-  await openServer(core);
-  expect(core.transferServe).toHaveBeenLastCalledWith(expect.objectContaining({ protocol: "scp", legacySsh: false }));
+  await openServer(core, "/srv/img", "SSH (SCP/SFTP)");
+  expect(core.transferServe).toHaveBeenLastCalledWith(expect.objectContaining({ protocol: "ssh", legacySsh: false }));
   await userEvent.click(box);
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
-  expect(core.transferServe).toHaveBeenLastCalledWith(expect.objectContaining({ protocol: "scp", legacySsh: true }));
+  expect(core.transferServe).toHaveBeenLastCalledWith(expect.objectContaining({ protocol: "ssh", legacySsh: true }));
   act(() => core.emitTransfer({ runId: "r1", ready: ready({ protocol: "scp", listening: "192.0.2.10:2222", user: "mac", password: "pw" }) }));
   const card = await screen.findByRole("group", { name: "SCP 192.0.2.10:2222" });
   expect(within(card).getByText(/ofrece algoritmos SSH débiles/)).toBeInTheDocument();
   // El núcleo responde ssh (con el subprotocolo) aunque se pidió scp: el aviso sigue.
   act(() => core.emitTransfer({ runId: "r2", ready: ready({ serverId: "s2", protocol: "ssh", subprotocol: "scp", listening: "192.0.2.10:22", user: "mac", password: "pw" }) }));
-  const card2 = await screen.findByRole("group", { name: "SSH 192.0.2.10:22" });
+  const card2 = await screen.findByRole("group", { name: "SSH (SCP) 192.0.2.10:22" });
   expect(within(card2).getByText(/ofrece algoritmos SSH débiles/)).toBeInTheDocument();
 });
 
@@ -470,8 +480,9 @@ test("Windows: TFTP por omisión en el 69, puerto 1-65535 y la regla de firewall
   try {
     const rule = 'New-NetFirewallRule -DisplayName "MACUAHUITL UDP 69" -Direction Inbound -Program "C:\\m\\macuahuitld.exe" -LocalAddress 192.0.2.10 -Protocol UDP -LocalPort 69 -Action Allow';
     const core = setup({ transferHint: vi.fn(async () => ({ standardPort: 69, nftables: rule, remove: 'Remove-NetFirewallRule -DisplayName "MACUAHUITL UDP 69"' })) });
-    expect(screen.getByLabelText("Puerto")).toHaveValue(69);
-    expect(screen.getByLabelText("Puerto")).toHaveAccessibleDescription(/De 1 a 65535/);
+    await pick();
+    expect(screen.getByLabelText("Puerto TFTP")).toHaveValue(69);
+    expect(screen.getByLabelText("Puerto TFTP")).toHaveAccessibleDescription(/De 1 a 65535/);
     await openServer(core, "C:\\srv\\img");
     expect(core.transferServe).toHaveBeenCalledWith(expect.objectContaining({ listen: "192.0.2.10:69" }));
     act(() => core.emitTransfer({ runId: "r1", ready: ready({ listening: "192.0.2.10:69" }) }));
@@ -534,6 +545,7 @@ test("con «Todas» no se envía la IP elegida: va 0.0.0.0, y volver a una IP re
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "Todas las interfaces (0.0.0.0)");
   expect(screen.getByLabelText("IP de escucha")).toHaveValue("0.0.0.0");
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
@@ -544,12 +556,14 @@ test("con «Todas» no se envía la IP elegida: va 0.0.0.0, y volver a una IP re
   expect(screen.queryByText(/Cualquier equipo de las redes conectadas/)).toBeNull(); // el aviso se va con «Todas»
 });
 
-test("servidor: puerto, duración e IP permitidas van plegados; «Todas» está en el selector, sigue el aviso fuera y un error ahí abre el panel", async () => {
+test("servidor: puerto (de cada protocolo), duración e IP permitidas van plegados; «Todas» está en el selector, sigue el aviso fuera y un error ahí abre el panel", async () => {
   setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
-  const det = screen.getByLabelText("Puerto").closest("details")!;
+  await pick();
+  expect(screen.getByLabelText("Puerto TFTP").closest("details")!.open).toBe(false);
+  const det = screen.getByLabelText(/Duración/).closest("details")!;
   expect(det.open).toBe(false);
-  for (const l of ["Puerto", /Duración/, /IP permitidas/]) expect(det).toContainElement(screen.getByLabelText(l));
+  for (const l of [/Duración/, /IP permitidas/]) expect(det).toContainElement(screen.getByLabelText(l));
   expect(det).not.toContainElement(screen.getByLabelText("IP de escucha"));
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "Todas las interfaces (0.0.0.0)");
   expect(det.querySelector("summary")).toHaveTextContent("Opciones avanzadas"); // elegir «Todas» ya no cuenta como cambio de Avanzado
@@ -566,6 +580,7 @@ test("servidor: puerto, duración e IP permitidas van plegados; «Todas» está 
 test("servidor: recibir por TFTP deja «IP permitidas» a la vista, fuera de Avanzado", async () => {
   setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
+  await pick();
   await userEvent.click(screen.getByRole("radio", { name: "Recibir archivos del equipo" }));
   expect(screen.getByLabelText(/IP permitidas/).closest("details")).toBeNull();
 });
@@ -574,9 +589,11 @@ test("Abrir servidor nombra la IP y los archivos que faltan y deja de hacerlo al
   setup();
   const go = () => screen.getByRole("button", { name: "Abrir servidor" });
   expect(go()).toBeDisabled();
-  expect(go()).toHaveAccessibleDescription("Falta: indicar la dirección de escucha (o elegir «Todas las interfaces»), elegir los archivos o la carpeta a servir.");
+  expect(go()).toHaveAccessibleDescription("Falta: elegir al menos un protocolo, indicar la dirección de escucha (o elegir «Todas las interfaces»), elegir los archivos o la carpeta a servir.");
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  expect(go()).toHaveAccessibleDescription("Falta: elegir al menos un protocolo, elegir los archivos o la carpeta a servir.");
+  await pick();
   expect(go()).toHaveAccessibleDescription("Falta: elegir los archivos o la carpeta a servir.");
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
   expect(go()).toBeEnabled();
@@ -587,6 +604,7 @@ test("los archivos sueltos aceptan coma, punto y coma y saltos de línea", async
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   await userEvent.type(screen.getByLabelText(/Archivos sueltos/), "/a.bin, /b.bin;/c.bin{Enter}/d.bin");
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
   expect(core.transferServe).toHaveBeenCalledWith(expect.objectContaining({ files: ["/a.bin", "/b.bin", "/c.bin", "/d.bin"] }));
@@ -597,6 +615,7 @@ test("una ruta con espacios es un solo archivo (Windows: C:\\Users\\Juan Pérez\
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   await userEvent.type(screen.getByLabelText(/Archivos sueltos/), "/home/juan pérez/c9300.bin, /tmp/b.bin");
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
   expect(core.transferServe).toHaveBeenCalledWith(expect.objectContaining({ files: ["/home/juan pérez/c9300.bin", "/tmp/b.bin"] }));
@@ -620,6 +639,7 @@ test("servidor: enviar solo muestra envío y recibir solo recepción; cada modo 
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   expect(screen.getByRole("radio", { name: "Enviar archivos al equipo" })).toBeChecked();
   expect(screen.queryByLabelText("Carpeta de recepción", { selector: "input" })).toBeNull();
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
@@ -642,6 +662,7 @@ test("servidor: recibir no pide carpeta de envío y una ruta inválida oculta no
   const core = setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick();
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "a‮b");
   await userEvent.click(screen.getByRole("radio", { name: "Recibir archivos del equipo" }));
   await userEvent.type(screen.getByLabelText(/IP permitidas/), "192.0.2.1");
@@ -659,29 +680,35 @@ test("tarjeta en modo recibir: la orden de IOS solo sube (sin descarga ni marcad
   expect(log.textContent).not.toMatch(/flash:/);
 });
 
-test("servidor: con HTTP «Recibir» está deshabilitado y explicado; si estaba en recibir, vuelve a enviar", async () => {
-  const core = setup();
+test("servidor: con «Recibir» HTTP se deshabilita, se desmarca y se explica; no se envía", async () => {
+  const core = setup({ transferServe: vi.fn(async (p: { protocol: string }) => `run-${p.protocol}`) });
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await pick("HTTP");
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).toBeChecked();
+  await pick("TFTP");
   await userEvent.click(screen.getByRole("radio", { name: "Recibir archivos del equipo" }));
-  await userEvent.selectOptions(screen.getByLabelText("Protocolo"), "http");
-  expect(screen.getByRole("radio", { name: "Enviar archivos al equipo" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: "Recibir archivos del equipo" })).toBeDisabled();
-  expect(screen.getByRole("radio", { name: "Enviar archivos al equipo" })).toBeEnabled();
-  expect(screen.getAllByRole("group").find((g) => g.classList.contains("segmented"))).toHaveAccessibleDescription(/HTTP solo envía/);
-  await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).toHaveAccessibleDescription(/HTTP solo envía/);
+  expect(screen.getByRole("radio", { name: "Recibir archivos del equipo" })).toBeEnabled(); // los demás sí reciben
+  await userEvent.type(screen.getByLabelText(/IP permitidas/), "192.0.2.1");
+  await userEvent.type(screen.getByLabelText("Carpeta de recepción", { selector: "input" }), "/srv/rx");
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
-  expect(core.transferServe).toHaveBeenCalledWith(expect.objectContaining({ protocol: "http", write: false, recvDir: "" }));
-  await userEvent.selectOptions(screen.getByLabelText("Protocolo"), "scp");
-  expect(screen.getByRole("radio", { name: "Recibir archivos del equipo" })).toBeEnabled();
+  expect(core.transferServe).toHaveBeenCalledTimes(1);
+  expect(core.transferServe).toHaveBeenCalledWith(expect.objectContaining({ protocol: "tftp", write: true }));
+  await userEvent.click(screen.getByRole("radio", { name: "Enviar archivos al equipo" }));
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).toBeEnabled();
+  expect(screen.getByRole("checkbox", { name: "HTTP" })).not.toBeChecked(); // no vuelve sola
 });
 
 test("servidor: pasar de recibir+TFTP a enviar mueve «IP permitidas» a Avanzado y lo cuenta", async () => {
   setup();
   await screen.findByRole("option", { name: /192.0.2.10/ });
+  await pick();
   await userEvent.click(screen.getByRole("radio", { name: "Recibir archivos del equipo" }));
   await userEvent.type(screen.getByLabelText(/IP permitidas/), "192.0.2.1");
-  const adv = () => document.querySelector("details")!;
+  const adv = () => screen.getByLabelText(/Duración/).closest("details")!;
   expect(adv()).not.toContainElement(screen.getByLabelText(/IP permitidas/)); // a la vista, sin contar
   expect(adv().querySelector("summary")).toHaveTextContent(/^Opciones avanzadas$/);
   await userEvent.click(screen.getByRole("radio", { name: "Enviar archivos al equipo" }));
@@ -695,6 +722,7 @@ test("servidor: por omisión no se escucha en «Todas»; hay que elegir una IP l
   expect(screen.getByLabelText("IP de escucha")).not.toHaveValue("0.0.0.0");
   expect(screen.getByRole("option", { name: /Todas las interfaces/ })).not.toHaveProperty("selected", true);
   expect(screen.queryByText(/Cualquier equipo/)).toBeNull();
+  await pick();
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
   expect(screen.getByRole("button", { name: "Abrir servidor" })).toBeDisabled(); // sin elegir dirección no se abre
   expect(screen.getByRole("button", { name: "Abrir servidor" })).toHaveAccessibleDescription(/dirección de escucha/);

@@ -16,6 +16,7 @@ async function openServer(over = {}) {
   render(<CoreContext.Provider value={core}><TransferView core={core} /></CoreContext.Provider>);
   await screen.findByRole("option", { name: /192.0.2.10/ });
   await userEvent.selectOptions(screen.getByLabelText("IP de escucha"), "192.0.2.10");
+  await userEvent.click(screen.getByRole("checkbox", { name: "TFTP" }));
   await userEvent.type(screen.getByLabelText(/Carpeta de envío/, { selector: "input" }), "/srv/img");
   await userEvent.click(screen.getByRole("button", { name: "Abrir servidor" }));
   return core;
@@ -38,7 +39,8 @@ test("bidi y controles en el nombre de archivo se muestran como código visible"
   const core = await openServer();
   act(() => core.emitTransfer({ runId: "r1", ready: ready() }));
   act(() => core.emitTransfer({ runId: "r1", line: line("cfg‮txt.exe⁦⁩\u0007\u001b[2J\u0000") }));
-  const row = (await screen.findAllByRole("row"))[1];
+  const card = await screen.findByRole("group", { name: /TFTP/ });
+  const row = (await within(card).findAllByRole("row"))[1];
   expect(row.textContent).toContain("cfg⟦U+202E⟧txt.exe⟦U+2066⟧⟦U+2069⟧⟦U+0007⟧⟦U+001B⟧[2J⟦U+0000⟧");
   expect(row.textContent).not.toMatch(/[‮⁦⁩\u0007\u001b\u0000]/);
 });
@@ -47,7 +49,8 @@ test("bidi y controles en el error de una transferencia también se muestran com
   const core = await openServer();
   act(() => core.emitTransfer({ runId: "r1", ready: ready() }));
   act(() => core.emitTransfer({ runId: "r1", line: { ...line("a.bin"), Result: "error", Error: "x‮y\u001b[2J" } }));
-  const row = (await screen.findAllByRole("row"))[1];
+  const card = await screen.findByRole("group", { name: /TFTP/ });
+  const row = (await within(card).findAllByRole("row"))[1];
   expect(row.textContent).toContain("x⟦U+202E⟧y⟦U+001B⟧[2J");
 });
 

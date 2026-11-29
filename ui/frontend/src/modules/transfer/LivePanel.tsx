@@ -11,7 +11,8 @@ const MAX_RECENT = 20;
 const gone = (e: unknown) => /^(Unimplemented|NotFound)$/.test((e as { cause?: { code?: string } } | null)?.cause?.code ?? "") || /code = (Unimplemented|NotFound)/.test(String(e));
 const causes = new Set(["not_found", "origin_denied", "write_disabled", "read_disabled", "method", "busy"]);
 const stateOf = (s: TransferSession): "active" | "done" | "failed" => (s.state === "active" || s.state === "done" ? s.state : "failed"); // desconocido: como fallida
-const groupKey = (r: TransferRejection) => `${r.ip}|${r.cause}`;
+const groupKey = (r: TransferRejection) => `${r.ip}|${r.protocol}|${r.subprotocol ?? ""}|${r.cause}`;
+const protoName = (p: string, sub?: string) => p.toUpperCase() + (p === "ssh" && sub ? ` · ${sub.toUpperCase()}` : ""); // «SSH · SFTP»; vacío: solo «SSH»
 // «IP:puerto» o «[v6]:puerto» → solo la IP (v6 entre corchetes).
 export const clientIP = (c: string) => (c.startsWith("[") && c.includes("]") ? c.slice(0, c.indexOf("]") + 1) : /^[^:]*:\d+$/.test(c) ? c.slice(0, c.lastIndexOf(":")) : c);
 
@@ -65,7 +66,7 @@ export function LivePanel({ serverId, open, fetchSessions, label }: { serverId: 
       <li key={s.id} className="live-session">
         <div className="meta">
           {st !== "done" && <><StatusPill tone={st === "active" ? "run" : "bad"} label={t(`transfer.live.state.${st}` as Key)} />{" "}</>/* la completa ya la marca TransferProgress */}
-          {t(s.direction === "in" ? "transfer.live.in" : "transfer.live.out")} · {s.protocol.toUpperCase()} · <span className="mono">{clientIP(s.client)}</span>
+          {t(s.direction === "in" ? "transfer.live.in" : "transfer.live.out")} · {protoName(s.protocol, s.subprotocol)} · <span className="mono">{clientIP(s.client)}</span>
         </div>
         <TransferProgress file={s.name} bytes={s.bytes} total={s.total} rateBps={s.bytesPerSec} etaSeconds={eta} done={st !== "active"} error={err} quietError />
       </li>
@@ -85,9 +86,9 @@ export function LivePanel({ serverId, open, fetchSessions, label }: { serverId: 
               const cause = causes.has(r.cause) ? t(`transfer.live.rej.${r.cause}` as Key) : r.reason || t("transfer.live.err.unknown");
               const tftp = r.protocol === "tftp"; // el origen UDP puede falsificarse
               return (
-                <li key={`${r.ip}|${r.protocol}|${r.cause}`} className="live-session">
+                <li key={groupKey(r)} className="live-session">
                   <div className="meta">
-                    {r.protocol.toUpperCase()} · {tftp && <>{t("transfer.live.rej.from")} </>}<span className="mono">{r.ip}</span> · {cause}
+                    {protoName(r.protocol, r.subprotocol)} · {tftp && <>{t("transfer.live.rej.from")} </>}<span className="mono">{r.ip}</span> · {cause}
                     {r.name && <> · <span className="mono">{r.name}</span></>} · <span>×{r.count}</span> · {new Date(r.last).toLocaleTimeString(lang)}
                   </div>
                 </li>

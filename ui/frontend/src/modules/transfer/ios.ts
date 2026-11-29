@@ -15,16 +15,20 @@ export function iosCommands(r: Pick<TransferReady, "protocol" | "subprotocol" | 
   const ip = /^(0\.0\.0\.0|::)$/.test(h) ? ph.ip : h.includes(":") ? `[${h}]` : h;
   const names = (r.files?.length ? r.files : write ? [] : [ph.file]).filter((n) => !unsafeName(n));
   const out: string[] = [];
-  const url = (path: string) => {
-    switch (r.protocol) {
+  // ssh abre los dos; con un solo subprotocolo, ese. Solo «scp» y «sftp» fijos entran a la URL, nunca lo que mande el núcleo.
+  const schemes = r.protocol === "ssh" ? (r.subprotocol === "scp" || r.subprotocol === "sftp" ? [r.subprotocol] : ["scp", "sftp"]) : [r.protocol];
+  const url = (path: string, scheme: string) => {
+    switch (scheme) {
       case "ftp": return `ftp://${r.user}:${r.password}@${ip}/${path}`;
-      case "scp": case "sftp": return `${r.protocol}://${r.user}@${ip}/${path}`;
-      case "ssh": return `${r.subprotocol === "sftp" ? "sftp" : "scp"}://${r.user}@${ip}/${path}`; // lo que llegue del núcleo nunca entra crudo a la orden
+      case "scp": case "sftp": return `${scheme}://${r.user}@${ip}/${path}`;
       case "http": return `http://${ip}:${port}/${path}`;
       default: return `tftp://${ip}/${path}`;
     }
   };
-  for (const n of names) out.push(`copy ${url(n)} flash:`);
-  if (write && r.protocol !== "http") out.push(`copy running-config ${url("r1-config.txt")}`);
+  for (const n of names) for (const s of schemes) out.push(`copy ${url(n, s)} flash:`);
+  if (write && r.protocol !== "http") for (const s of schemes) out.push(`copy running-config ${url("r1-config.txt", s)}`);
   return out;
 }
+
+// Nombre del servidor en pantalla: ssh abre SCP y SFTP; con un solo subprotocolo (abierto desde mctl) lo dice.
+export const protoLabel = (p: string, sub?: string): string => (p === "ssh" ? (sub === "scp" || sub === "sftp" ? `SSH (${sub.toUpperCase()})` : "SSH (SCP/SFTP)") : p.toUpperCase());
