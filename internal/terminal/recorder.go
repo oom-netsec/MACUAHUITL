@@ -18,6 +18,8 @@ package terminal
 import (
 	"io"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -74,7 +76,8 @@ type Recorder struct {
 	tail       []byte      // últimos bytes de salida desde el último Enter, para reconocer el prompt
 	fresh      bool        // llegó salida desde el último Enter
 	eco        []ecoPend   // lo tecleado (sin las contraseñas en su prompt) que espera su eco para grabarse: ver matchEcho
-	lastOut    string      // la última línea de salida tal como se grabó (enmascarada)
+	lastOut    string      // la última línea de salida enmascarada, sin la suma de la memoria
+	lastSum    string      // la misma con la suma (lo que se grabó): >>> no muestra lo que tapó ninguna de las dos
 	answered   bool        // flush grabó [hidden] la respuesta al prompt de contraseña que la salida aún no termina
 	secretRest string      // lo que falta del eco de un secreto tras su prompt, partido por un mensaje del equipo: se tapa
 	lastBlk    string      // último bloque que dio un prompt: vale para lo tecleado sin prompt propio (pegado, log intercalado, cierre)
@@ -185,7 +188,9 @@ func (r *Recorder) outLine(l string) {
 	// un prompt. Estado aparte (eacc/epart/esent): las decisiones de la v0.6.5 no cambian y lo único que se agrega es tapar
 	// la línea emitida. La línea sigue su camino normal.
 	rest := false
-	cover := -1 // desde dónde la línea cae dentro del secreto de lo tecleado (eco partido); solo agrega tapado
+	cover := -1             // desde dónde la línea cae dentro del secreto de lo tecleado (eco partido); solo agrega tapado
+	var memo []string       // la memoria con la que la red por contenido tapó esta línea (para la suma final)
+	pfx, mfrag := "", false // el prompt (la suma no lo toca) y el frag de la red
 	if r.epart && l != "" && !equipoMsg(l) {
 		if match, done := r.echoMatch(r.eacc + l); match {
 			cover = r.echoCover(r.eacc, l)
@@ -219,6 +224,7 @@ func (r *Recorder) outLine(l string) {
 			}
 			shown = r.hide(sh+src, sh+echo)
 		}
+		memo, pfx, mfrag = r.memo(cmdOn), vis, len(r.sent) > 0
 		// Eco partido: se sigue tecleando, o el texto recibido es un prefijo estricto de la primera línea enviada
 		// que aún espera su eco. Un eco completo la saca de la cola; lo que no cuadra la vacía.
 		text := strings.TrimLeft(l[len(pr):], " \t") // tras el prompt va un espacio antes del eco
@@ -301,6 +307,7 @@ func (r *Recorder) outLine(l string) {
 			out = r.stream.CutLine(l, out)
 			if !equipoMsg(l) {
 				out = r.scrub2(out, frag)
+				memo, mfrag = r.memo(true), frag
 			}
 		}
 	}
@@ -310,13 +317,16 @@ func (r *Recorder) outLine(l string) {
 		out = mask.CutFrom(l, out, cover)
 	}
 	if !keep {
-		r.matchEcho(raw, "<MASKED:private-key>") // la salida no grabó esta línea: >>> tampoco muestra nada de ella
+		r.matchEcho(raw, "<MASKED:private-key>", "<MASKED:private-key>") // la salida no grabó esta línea: >>> tampoco muestra nada de ella
 	} else {
-		out = r.matchEcho(raw, out)
-	}
-	if keep {
-		r.emit(r.pendAt.Format(stamp) + " " + out + "\n")
-		r.lastOut = out
+		// La suma de la memoria va solo en lo que se graba y en lo que >>> muestra (donde solo tapa más): las decisiones
+		// siguen con la línea de siempre.
+		sum := memoSuma(out, pfx, mfrag, memo)
+		if o := r.matchEcho(raw, out, sum); o != out {
+			out, sum = o, memoSuma(o, pfx, mfrag, memo)
+		}
+		r.lastOut, r.lastSum = out, sum
+		r.emit(r.pendAt.Format(stamp) + " " + sum + "\n")
 	}
 }
 
@@ -329,13 +339,16 @@ func cleanLine(l string) string {
 
 // ecoPend: una línea tecleada, ya enmascarada (out), que espera su eco.
 // got: lo que ya llegó del eco cuando un mensaje del equipo lo partió; seen: esos trozos como se grabaron.
-type ecoPend struct{ text, out, got, seen string }
+// seen2: lo mismo con la suma de la memoria (>>> no muestra lo que tapó ninguna de las dos).
+type ecoPend struct{ text, out, got, seen, seen2 string }
 
 // matchEcho graba lo tecleado cuyo eco llegó: la primera línea pendiente con la que termina esta línea de salida (tras
 // el prompt, una pregunta o sola). Lo que se tecleó antes y nunca tuvo eco se graba [hidden]: una contraseña no hace
 // eco, así que no se puede grabar en claro aunque se haya tecleado antes de su prompt. out es la línea de salida como se
 // grabó: lo tecleado no muestra nada que ahí quedó tapado (visibleOnly). Requiere r.mu.
-func (r *Recorder) matchEcho(raw, out string) string {
+// shown es la línea como se grabará (con la suma de la memoria): >>> no muestra lo que tapó out ni lo que tapó shown
+// (un marcador nuevo pegado a una palabra la haría parecer vista; por eso las dos).
+func (r *Recorder) matchEcho(raw, out, shown string) string {
 	t := strings.TrimRight(raw, " \t")
 	answered := r.answered
 	r.answered = false
@@ -356,7 +369,7 @@ func (r *Recorder) matchEcho(raw, out string) string {
 		// La línea que pide la contraseña se completa con el Enter de su respuesta: si se tecleó antes de que llegara
 		// (flush no la vio), la primera pendiente es esa respuesta, que no hace eco. Si se quedara en la cola, una línea
 		// posterior que terminara igual se tomaría por su eco.
-		r.eco[0].got, r.eco[0].seen = "", ""
+		r.eco[0].got, r.eco[0].seen, r.eco[0].seen2 = "", "", ""
 		r.input("[hidden]")
 		r.eco = r.eco[1:]
 		return out
@@ -369,8 +382,10 @@ func (r *Recorder) matchEcho(raw, out string) string {
 			// >>> no muestra lo que algún trozo tapó; a media palabra («stp pr» + «i») los trozos se unen sin espacio.
 			if strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, "\t") {
 				e.seen += " " + out
+				e.seen2 += " " + shown
 			} else {
 				e.seen = strings.TrimRight(e.seen, " \t") + out
+				e.seen2 = strings.TrimRight(e.seen2, " \t") + shown
 			}
 			if strings.HasPrefix(rest, t) {
 				e.got += t
@@ -378,12 +393,12 @@ func (r *Recorder) matchEcho(raw, out string) string {
 				e.got = e.text[:len(e.text)-len(r2)] + t2
 			}
 			if e.got == e.text { // el eco llegó entero, en trozos
-				r.input(visibleOnly(e.out, e.seen))
+				r.input(visibleOnly(visibleOnly(e.out, e.seen), e.seen2))
 				r.eco = r.eco[1:]
 			}
 			return out
 		}
-		e.got, e.seen = "", "" // la línea no continúa el eco: lo recibido no era su comienzo
+		e.got, e.seen, e.seen2 = "", "", "" // la línea no continúa el eco: lo recibido no era su comienzo
 	}
 	for i, e := range r.eco {
 		// El eco desplazado de IOS («R1(config)#$p RM …», una línea larga) no cuenta: sale [hidden] y el eco queda en la
@@ -400,7 +415,7 @@ func (r *Recorder) matchEcho(raw, out string) string {
 			r.input("[hidden]")
 			return tapaFinal(out, e.text)
 		}
-		r.input(visibleOnly(e.out, out))
+		r.input(visibleOnly(visibleOnly(e.out, out), shown))
 		return out
 	}
 	e := &r.eco[0]
@@ -414,7 +429,7 @@ func (r *Recorder) matchEcho(raw, out string) string {
 				r.eco, r.secretRest = r.eco[1:], e.text[k:]
 				return tapaFinal(out, e.text[:k])
 			}
-			e.got, e.seen = e.text[:k], out
+			e.got, e.seen, e.seen2 = e.text[:k], out, shown
 			return out
 		}
 	}
@@ -695,6 +710,325 @@ func (r *Recorder) scrubIn(l string, frag bool, list []string) string {
 	return b.String() + scrubSeg(list, l[pos:], frag, pos == 0, true)
 }
 
+// memo: la memoria que usó la red, para la suma final: M₁ y, si la red la usó (con2), M₂.
+func (r *Recorder) memo(con2 bool) []string {
+	n := len(r.secrets)
+	if con2 {
+		n += len(r.secrets2)
+	}
+	if n == 0 {
+		return nil
+	}
+	m := append(make([]string, 0, n), r.secrets...)
+	if con2 {
+		m = append(m, r.secrets2...)
+	}
+	return m
+}
+
+// cortaMarcador: el byte i de f cae dentro de un <MASKED:…>.
+func cortaMarcador(f string, i int) bool {
+	for _, m := range maskedTok.FindAllStringIndex(f, -1) {
+		if m[0] < i && i < m[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// memoTrozoMin es el largo mínimo de un trozo de un valor que se tapa junto a un marcador.
+const memoTrozoMin = 2
+
+// memoPresupuesto acota las comparaciones de la suma por línea.
+// shortcut: una línea hostil que agota el presupuesto se graba con lo sumado hasta ahí (nunca menos que lo de antes, pero
+// ahí el orden de la memoria puede importar), subirlo si se queda corto.
+const memoPresupuesto = 1 << 22
+
+// memoSuma es la suma de la memoria sobre una línea ya tapada (f): solo agrega tapado, así que nunca graba menos que la
+// red por contenido de siempre, y no depende del orden en que se recordaron los valores. Tapa cada valor donde aparezca
+// como palabra entera (lo ya tapado cuenta como límite) y los trozos de un valor pegados a un marcador: el resto de una
+// frase que otro valor más corto partió («<MASKED:secret> q9z»). Con frag, como antes, la cola de un valor al inicio y su
+// cabeza al final. No toca el prompt (pfx), que la red no vio. Se repite mientras tape algo nuevo.
+func memoSuma(f, pfx string, frag bool, vals []string) string {
+	// El prompt no lo vio la red: queda como está. Si la línea se reemplazó entera (el resto de un secreto), no lo trae.
+	if pfx != "" && strings.HasPrefix(f, pfx) && !cortaMarcador(f, len(pfx)) {
+		return pfx + memoSuma(f[len(pfx):], "", frag, vals)
+	}
+	if len(vals) == 0 || f == "" {
+		return f
+	}
+	if !frag && !strings.Contains(f, "<MASKED:") && !slices.ContainsFunc(vals, func(v string) bool { return strings.Contains(f, v) }) {
+		return f // sin marcadores ni valores a la vista no hay nada que sumar
+	}
+	t := memoTapa(f, frag, vals)
+	if !slices.Contains(t.m, true) {
+		return f
+	}
+	v := t.vista()
+	for strings.Contains(v, "<MASKED:secret><MASKED:secret>") { // lo nuevo pegado a lo de antes: un solo marcador
+		v = strings.ReplaceAll(v, "<MASKED:secret><MASKED:secret>", "<MASKED:secret>")
+	}
+	return v
+}
+
+// memoTapa: lo que tapa memoSuma, byte por byte.
+func memoTapa(f string, frag bool, vals []string) redTapa {
+	t := redTapa{l: f, m: make([]bool, len(f)), orig: maskedTok.FindAllStringIndex(f, -1), pres: memoPresupuesto}
+	for t.pres > 0 { // cada vuelta que sigue tapa al menos un byte más: a lo sumo len(f) vueltas
+		nuevo := false
+		var bl [][2]int
+		for _, v := range vals {
+			if v == "" {
+				continue
+			}
+			if bl == nil {
+				bl = t.bloques()
+			}
+			w := t.palabra(v)
+			w = t.junto(bl, v) || w
+			if frag {
+				w = t.bordes(v) || w
+			}
+			if w { // lo recién tapado ya es un bloque para el valor que sigue
+				nuevo, bl = true, nil
+			}
+		}
+		if !nuevo {
+			break
+		}
+	}
+	return t
+}
+
+// redTapa: la línea, qué bytes suyos tapa la suma, los <MASKED:…> que ya traía y lo que queda del presupuesto.
+type redTapa struct {
+	l    string
+	m    []bool
+	orig [][]int
+	pres int
+}
+
+// tapa marca l[a:e] salvo que pise un marcador que la línea ya traía. Dice si tapó algo nuevo.
+func (t *redTapa) tapa(a, e int) bool {
+	// el primer marcador que termina después de a (vienen en orden y sin cruzarse)
+	if k := sort.Search(len(t.orig), func(k int) bool { return t.orig[k][1] > a }); k < len(t.orig) && t.orig[k][0] < e {
+		return false
+	}
+	nuevo := false
+	for k := a; k < e; k++ {
+		nuevo = nuevo || !t.m[k]
+		t.m[k] = true
+	}
+	return nuevo
+}
+
+// limite: entre l[i-1] y l[i] hay límite de palabra (borde de la línea, un byte que no es de palabra o uno tapado).
+func (t *redTapa) limite(i int) bool {
+	return i <= 0 || i >= len(t.l) || !isWordByte(t.l[i-1]) || !isWordByte(t.l[i]) || t.m[i-1] || t.m[i]
+}
+
+// palabra: v donde aparece entero con límite a los dos lados. A la izquierda también vale otra aparición pegada: la red
+// de antes seguía desde el fin de un intento fallido.
+func (t *redTapa) palabra(v string) bool {
+	if len(v) < 4 {
+		return false
+	}
+	nuevo := false
+	for s := 0; t.pres > 0; {
+		i := strings.Index(t.l[s:], v)
+		if i < 0 {
+			t.pres -= len(t.l) - s // lo que recorrió el Index
+		} else {
+			t.pres -= i + len(v)
+		}
+		if i < 0 {
+			break
+		}
+		a, e := s+i, s+i+len(v)
+		izq := t.limite(a) || a >= len(v) && t.l[a-len(v):a] == v
+		if izq && t.limite(e) {
+			nuevo = t.tapa(a, e) || nuevo
+		}
+		s = a + 1
+	}
+	return nuevo
+}
+
+// bloques: los marcadores que la línea traía y las rachas que la suma ya tapó, en orden.
+func (t *redTapa) bloques() [][2]int {
+	var bl [][2]int
+	o := 0
+	for i := 0; i < len(t.l); {
+		switch {
+		case o < len(t.orig) && i == t.orig[o][0]:
+			bl = append(bl, [2]int{i, t.orig[o][1]})
+			i = t.orig[o][1]
+			o++
+		case t.m[i]:
+			a := i
+			for i < len(t.l) && t.m[i] {
+				i++
+			}
+			bl = append(bl, [2]int{a, i})
+		default:
+			i++
+		}
+	}
+	return bl
+}
+
+// junto: los trozos de v pegados a un bloque (un marcador que la línea traía o lo ya tapado):
+//   - tras él, una cola de v que termina en límite;
+//   - antes de él, una cabeza de v que empieza en límite;
+//   - entre dos bloques, lo que haya si cabe dentro de v.
+//
+// Lo ya tapado conserva su texto: la cola o la cabeza pueden empezar dentro de él (el trozo cuenta de memoTrozoMin bytes
+// o más con esa parte). Así, que un bloque crezca nunca invalida un trozo y el resultado no depende del orden. Ningún
+// trozo cruza un marcador que la línea traía.
+func (t *redTapa) junto(bl [][2]int, v string) bool {
+	nuevo := false
+	// una cola o una cabeza (de memoTrozoMin bytes o más) trae el final o el comienzo de v: si la línea no lo tiene, no hay
+	cola := len(v) >= memoTrozoMin && strings.Contains(t.l, v[len(v)-memoTrozoMin:])
+	cabeza := len(v) >= memoTrozoMin && strings.Contains(t.l, v[:memoTrozoMin])
+	o := 0 // el primer marcador de la línea que no termina antes del bloque
+	for b, x := range bl {
+		for o < len(t.orig) && t.orig[o][1] <= x[0] {
+			o++
+		}
+		esOrig := o < len(t.orig) && t.orig[o][0] == x[0]
+		lim, prev := len(t.l), 0 // el marcador de la línea que sigue al bloque y el que lo precede
+		k := o
+		if esOrig {
+			k++
+		}
+		if k < len(t.orig) {
+			lim = t.orig[k][0]
+		}
+		if o > 0 {
+			prev = t.orig[o-1][1]
+		}
+		ini, fin := x[0], x[1] // dónde puede empezar una cola y terminar una cabeza dentro del bloque
+		if esOrig {
+			ini, fin = x[1], x[0]
+		}
+		for j := min(lim, x[1]+len(v)); cola && j > x[1] && t.pres > 0; j-- {
+			if !t.limite(j) {
+				continue
+			}
+			c := comunFinal(t.l[:j], v)
+			t.pres -= c + 1
+			if s := max(ini, j-c); s <= x[1] && j-s >= memoTrozoMin {
+				nuevo = t.tapa(x[1], j) || nuevo
+				break
+			}
+		}
+		for i := max(prev, x[0]-len(v)); cabeza && i < x[0] && t.pres > 0; i++ {
+			if !t.limite(i) {
+				continue
+			}
+			c := comunInicio(t.l[i:], v)
+			t.pres -= c + 1
+			if e := min(fin, i+c); e >= x[0] && e-i >= memoTrozoMin {
+				nuevo = t.tapa(i, x[0]) || nuevo
+				break
+			}
+		}
+		if b+1 < len(bl) && t.hueco(x, bl[b+1], v) {
+			nuevo = t.tapa(x[1], bl[b+1][0]) || nuevo
+		}
+	}
+	return nuevo
+}
+
+// hueco: lo que hay entre los bloques x e y cabe dentro de v. Si mide menos de memoTrozoMin o son solo espacios, cuenta
+// junto con lo necesario (hasta el byte más cercano que no es espacio) de un bloque recién tapado vecino: dos marcadores
+// separados por un espacio o una coma son, si no, campos distintos. El trozo que se compara es el mínimo; que un bloque
+// crezca lo deja igual o más corto, así que la regla no depende del orden.
+func (t *redTapa) hueco(x, y [2]int, v string) bool {
+	g := t.l[x[1]:y[0]]
+	if g == "" || len(g) > len(v) {
+		return false
+	}
+	t.pres -= len(v)
+	trozo := func(p string) bool { return len(p) >= memoTrozoMin && strings.TrimSpace(p) != "" }
+	if trozo(g) {
+		return strings.Contains(v, g)
+	}
+	if t.m[x[0]] { // x es lo recién tapado (un marcador de la línea nunca se marca)
+		s := min(x[1]-1, y[0]-memoTrozoMin)
+		for s >= x[0] && !trozo(t.l[s:y[0]]) {
+			s--
+		}
+		if s >= x[0] && strings.Contains(v, t.l[s:y[0]]) {
+			return true
+		}
+	}
+	if t.m[y[0]] {
+		e := max(y[0]+1, x[1]+memoTrozoMin)
+		for e <= y[1] && !trozo(t.l[x[1]:e]) {
+			e++
+		}
+		if e <= y[1] && strings.Contains(v, t.l[x[1]:e]) {
+			return true
+		}
+	}
+	return false
+}
+
+// comunFinal: cuántos bytes del final de a son el final de v.
+func comunFinal(a, v string) int {
+	n := 0
+	for n < len(a) && n < len(v) && a[len(a)-1-n] == v[len(v)-1-n] {
+		n++
+	}
+	return n
+}
+
+// comunInicio: cuántos bytes del inicio de a son el inicio de v.
+func comunInicio(a, v string) int {
+	n := 0
+	for n < len(a) && n < len(v) && a[n] == v[n] {
+		n++
+	}
+	return n
+}
+
+// bordes: con frag, la cola de v al inicio de la línea y su cabeza al final, como antes.
+func (t *redTapa) bordes(v string) bool {
+	nuevo := false
+	for k := len(v) - 1; k >= 2; k-- {
+		if strings.HasPrefix(t.l, v[len(v)-k:]) {
+			nuevo = t.tapa(0, k) || nuevo
+			break
+		}
+	}
+	for k := len(v) - 1; k >= 2; k-- {
+		if strings.HasSuffix(t.l, v[:k]) {
+			nuevo = t.tapa(len(t.l)-k, len(t.l)) || nuevo
+			break
+		}
+	}
+	return nuevo
+}
+
+// vista: la línea con cada racha tapada como un <MASKED:secret>.
+func (t *redTapa) vista() string {
+	var b strings.Builder
+	for i := 0; i < len(t.l); {
+		j := i
+		for j < len(t.l) && t.m[j] == t.m[i] {
+			j++
+		}
+		if t.m[i] {
+			b.WriteString("<MASKED:secret>")
+		} else {
+			b.WriteString(t.l[i:j])
+		}
+		i = j
+	}
+	return b.String()
+}
+
 // scrubSeg: first/last dicen si el tramo toca el inicio/fin de la línea (solo ahí valen los trozos de un eco partido).
 func scrubSeg(list []string, l string, frag, first, last bool) string {
 	for _, v := range list {
@@ -944,7 +1278,7 @@ func (r *Recorder) Close() {
 	r.eco = nil
 	if !r.hidden && len(r.line) > 0 { // tecleado sin Enter: solo si su eco está en la última salida
 		if line := string(r.line); strings.HasSuffix(strings.TrimRight(applyBackspaces(r.lastLine()), " \t"), line) {
-			r.input(visibleOnly(r.typedLine(line, true), r.lastOut))
+			r.input(visibleOnly(visibleOnly(r.typedLine(line, true), r.lastOut), r.lastSum))
 		} else {
 			r.input("[hidden]")
 		}
