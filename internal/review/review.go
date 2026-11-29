@@ -106,6 +106,10 @@ func (s *Summary) Add(f File) {
 func Run(ctx context.Context, p, platform string, emit func(File)) (Summary, error) {
 	var sum Summary
 	out := func(f File) { sum.Add(f); emit(f) }
+	p, err := filepath.EvalSymlinks(p) // una raíz que es un enlace a carpeta se recorre
+	if err != nil {
+		return sum, err
+	}
 	st, err := os.Stat(p)
 	if err != nil {
 		return sum, err
@@ -134,6 +138,8 @@ func Run(ctx context.Context, p, platform string, emit func(File)) (Summary, err
 			}
 			return one(ctx, fp, name, platform, out)
 		})
+	case !st.Mode().IsRegular(): // una tubería o un dispositivo bloquearía el open
+		out(File{Name: display(filepath.Base(p)), SkippedCode: SkipUnreadable})
 	default:
 		err = one(ctx, p, filepath.Base(p), platform, out)
 	}

@@ -66,3 +66,10 @@ func init() {
 		"mctl.review.no_summary": e("la revisión terminó sin resumen: el resultado está incompleto", "the review ended without a summary: the result is incomplete"),
 	})
 }
+
+func init() {
+	e := func(es, en string, args ...string) entry { return entry{Es: es, En: en, Args: args} }
+	add(map[string]entry{
+		"review.err.not_regular": e("la ruta a revisar no es una carpeta ni un archivo regular", "the path to review is neither a folder nor a regular file"),
+	})
+}

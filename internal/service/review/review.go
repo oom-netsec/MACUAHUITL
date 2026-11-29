@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"google.golang.org/grpc/codes"
 
@@ -32,11 +34,7 @@ func (s *svc) Review(r *v1.ReviewRequest, st v1.ReviewService_ReviewServer) erro
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(p); err != nil {
-		code := "review.err.unreadable"
-		if errors.Is(err, fs.ErrNotExist) {
-			code = "review.err.not_found"
-		}
+	if code := checkRoot(&p); code != "" {
 		return service.Err(ctx, codes.InvalidArgument, code, nil)
 	}
 	var sendErr error
@@ -62,6 +60,42 @@ func (s *svc) Review(r *v1.ReviewRequest, st v1.ReviewService_ReviewServer) erro
 	return st.Send(&v1.ReviewResponse{Event: &v1.ReviewResponse_Summary{Summary: &v1.ReviewSummary{
 		Files: sum.Files, Skipped: sum.Skipped, Lines: sum.Lines, Masked: sum.Masked,
 		FindingsRule: sum.FindingsRule, FindingsHeuristic: sum.FindingsHeuristic}}})
+}
+
+// checkRoot resuelve los enlaces de la ruta pedida y rechaza, sin abrir nada, lo que no es carpeta ni archivo regular
+// (una tubería bloquearía la lectura) o una carpeta que no se puede listar. Devuelve el código de error o "".
+func checkRoot(p *string) string {
+	r, err := filepath.EvalSymlinks(*p)
+	if err != nil {
+		return rootCode(err)
+	}
+	*p = r
+	st, err := os.Stat(r)
+	if err != nil {
+		return rootCode(err)
+	}
+	if !st.IsDir() {
+		if !st.Mode().IsRegular() {
+			return "review.err.not_regular"
+		}
+		return ""
+	}
+	d, err := os.Open(r)
+	if err != nil {
+		return rootCode(err)
+	}
+	defer d.Close()
+	if _, err := d.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
+		return rootCode(err)
+	}
+	return ""
+}
+
+func rootCode(err error) string {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "review.err.not_found"
+	}
+	return "review.err.unreadable"
 }
 
 func fileMsg(ctx context.Context, f rv.File) *v1.ReviewFile {
