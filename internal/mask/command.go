@@ -17,7 +17,13 @@ import (
 //
 // Devuelve el comando enmascarado y los valores que tapó (solo valores de 4 o más caracteres: nunca palabras clave ni
 // estructurales), para quien quiera tapar su repetición por contenido.
-func Command(cmd string) (string, []string) { return maskCommand(cmd, map[string]int{}, false) }
+func Command(cmd string) (string, []string) {
+	out, vals := maskCommand(cmd, map[string]int{}, false)
+	if sp := wordSpans(cmd); len(sp) > 0 {
+		out, _ = cut(cmd, out, sp) // la lectura por espacios solo suma tramos
+	}
+	return out, vals
+}
 
 // cmdKeys: palabras de secreto; keyed: tras ellas el valor va después de números y algoritmos.
 var cmdKeys = []struct {
@@ -54,7 +60,31 @@ func cmdKeyword(w string, noToken bool) (ok, keyed bool) {
 
 // noToken: en un texto citado cualquiera «token X» no es un secreto (solo lo es en un log de comandos o dentro de license smart).
 func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []string) {
-	toks, lim := cmdToken.FindAllStringIndex(cmd, -1), len(cmd)
+	spans, vals := commandMasks(cmd, cmdToken, noToken)
+	if len(spans) == 0 {
+		return cmd, nil
+	}
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		b.WriteString(cmd[last:sp[0]] + "<MASKED:secret>")
+		last, counts["secret"] = sp[1], counts["secret"]+1
+	}
+	return b.String() + cmd[last:], vals
+}
+
+// cmdWord es la segunda lectura del comando, cortado solo por espacios: las comillas agrupan («password "ab cd"» tapa el
+// valor entero), pero una cita desparejada antes de la palabra clave («0" "0000 enable secret "X») se tragaba «enable
+// secret». Sus tramos solo se SUMAN a los de siempre (wordSpans + cut): nunca se elige entre lecturas.
+var cmdWord = regexp.MustCompile(`\S+`)
+
+const maxMods = 32 // lectura por espacios: modificadores entre la palabra clave y el valor («secret 0», «level 15»…)
+
+// commandMasks: los tramos de cmd que Command tapa con el tokenizador tokens, y los valores (4 o más caracteres). Con
+// cmdToken es la lectura de siempre, sin cambios.
+func commandMasks(cmd string, tokens *regexp.Regexp, noToken bool) (spans [][2]int, vals []string) {
+	words := tokens == cmdWord
+	toks, lim := tokens.FindAllStringIndex(cmd, -1), len(cmd)
 	for i, t := range toks {
 		if cmd[t[0]:t[1]] == "|" { // lo que sigue a la barra es un filtro, no un secreto
 			toks, lim = toks[:i], t[0]
@@ -67,11 +97,8 @@ func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []str
 		first = 1
 	}
 	if first < len(toks) && len(tok(first)) >= 2 && strings.HasPrefix("show", strings.ToLower(tok(first))) || cmdPlain.MatchString(cmd) {
-		return cmd, nil
+		return nil, nil
 	}
-	var b strings.Builder
-	var vals []string
-	last := 0
 	for i := first; i < len(toks); i++ {
 		ok, keyed := cmdKeyword(tok(i), noToken)
 		if !ok {
@@ -79,6 +106,9 @@ func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []str
 		}
 		j, zero := i+1, false
 		for ; j < len(toks); j++ {
+			if words && j-i > maxMods { // shortcut: tras 32 modificadores se tapa hasta el fin; sin el tope, cuadrático
+				return append(spans, [2]int{toks[j][0], lim}), vals
+			}
 			w, lw := tok(j), strings.ToLower(tok(j))
 			switch {
 			case len(w) == 1 && w[0] >= '0' && w[0] <= '9':
@@ -100,22 +130,38 @@ func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []str
 			continue
 		}
 		end := toks[j][1]
-		if zero && v[0] != '"' {
+		if words && v[0] == '"' && (len(v) == 1 || v[len(v)-1] != '"') { // cita abierta: hasta el token que la cierra o el fin
+			for k := j + 1; k < len(toks); k++ {
+				if end = toks[k][1]; strings.HasSuffix(tok(k), `"`) {
+					break
+				}
+			}
+		} else if zero && v[0] != '"' {
 			more, _ := tail(cmd[end:lim])
 			end += len(more)
 		}
-		b.WriteString(cmd[last:toks[j][0]] + "<MASKED:secret>")
-		last, counts["secret"] = end, counts["secret"]+1
+		spans = append(spans, [2]int{toks[j][0], end})
 		if v = strings.Trim(v, `"`); len(v) >= 4 {
 			vals = append(vals, v)
 		}
 		for i = j; i+1 < len(toks) && toks[i+1][0] < end; i++ {
 		}
 	}
-	if last == 0 {
-		return cmd, nil
+	return spans, vals
+}
+
+// wordSpans: los tramos de la lectura por espacios, sobre el original y sobre la copia con los espacios Unicode
+// normalizados (mismos índices: \S no corta en el NBSP). Solo para sumarlos a lo de siempre.
+func wordSpans(cmd string) [][2]int {
+	if strings.IndexByte(cmd, '"') < 0 {
+		return nil
 	}
-	return b.String() + cmd[last:], vals
+	sp, _ := commandMasks(cmd, cmdWord, false)
+	if n := normSpaces(cmd); n != cmd {
+		s2, _ := commandMasks(n, cmdWord, false)
+		sp = append(sp, s2...)
+	}
+	return sp
 }
 
 // hyphenPrefix: w abrevia cada segmento de word por separado («auth-key» de «authentication-key»).

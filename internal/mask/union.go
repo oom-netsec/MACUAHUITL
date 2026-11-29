@@ -278,6 +278,7 @@ func CutCommandV(block, orig, s1 string) (string, []SecretValue) {
 	if n != orig {
 		spans = append(spans, quotedSpans(n)...) // commandSpans ya probó la copia
 	}
+	spans = append(spans, wordSpans(orig)...) // la lectura por espacios de Command, también con NBSP
 	// las reglas solo ven el espacio ASCII (api-key NBSP X): lo que tapan sobre la copia normalizada se corta aquí
 	spans = append(spans, twinSpans(orig, func(n string) string { var st Stream; return st.Prompted(n, block) })...)
 	spans = mergeSpans(spans)
@@ -346,6 +347,7 @@ func SecretStart(block, cmd string) int {
 	if n := normSpaces(cmd); n != cmd {
 		spans = append(spans, quotedSpans(n)...)
 	}
+	spans = append(spans, wordSpans(cmd)...) // la lectura por espacios de Command (cita desparejada antes de la clave)
 	if len(spans) == 0 {
 		return -1
 	}

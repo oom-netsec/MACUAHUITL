@@ -886,7 +886,7 @@ func Cmd(platform, cmd string) string {
 	}
 	for i, l := range lines {
 		sp := commandSpans(spLogBlock, l)
-		sp = mergeSpans(append(sp, twinSpans(l, logged)...)) // las reglas solo ven el espacio ASCII
+		sp = mergeSpans(append(append(sp, twinSpans(l, logged)...), wordSpans(l)...)) // las reglas solo ven el espacio ASCII; la lectura por espacios suma
 		lines[i], _ = cut(l, logged(l), sp)
 	}
 	return strings.Join(lines, "\n")
