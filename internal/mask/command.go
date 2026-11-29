@@ -78,7 +78,10 @@ func maskCommand(cmd string, counts map[string]int, noToken bool) (string, []str
 // secret». Sus tramos solo se SUMAN a los de siempre (wordSpans + cut): nunca se elige entre lecturas.
 var cmdWord = regexp.MustCompile(`\S+`)
 
-const maxMods = 32 // lectura por espacios: modificadores entre la palabra clave y el valor («secret 0», «level 15»…)
+// stepHook es un gancho de pruebas: cuenta los pasos de la búsqueda del valor (nil en producción).
+var stepHook func()
+
+const maxMods = 32 // modificadores entre la palabra clave y el valor («secret 0», «level 15»…)
 
 // commandMasks: los tramos de cmd que Command tapa con el tokenizador tokens, y los valores (4 o más caracteres). Con
 // cmdToken es la lectura de siempre, sin cambios.
@@ -106,8 +109,14 @@ func commandMasks(cmd string, tokens *regexp.Regexp, noToken bool) (spans [][2]i
 		}
 		j, zero := i+1, false
 		for ; j < len(toks); j++ {
-			if words && j-i > maxMods { // shortcut: tras 32 modificadores se tapa hasta el fin; sin el tope, cuadrático
-				return append(spans, [2]int{toks[j][0], lim}), vals
+			if stepHook != nil {
+				stepHook()
+			}
+			if j-i > maxMods {
+				// shortcut: tras 32 modificadores se tapa desde la palabra clave hasta el fin (todo lo que esta y las
+				// siguientes taparían queda adentro: nunca menos); sin el tope, cada clave recorría hasta el fin (cuadrático).
+				// Los vals de esta clave y las siguientes no se juntan: hoy nadie fuera del paquete los usa para tapar.
+				return append(spans, [2]int{toks[i+1][0], lim}), vals
 			}
 			w, lw := tok(j), strings.ToLower(tok(j))
 			switch {
