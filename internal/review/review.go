@@ -6,6 +6,7 @@ package review
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oom-netsec/MACUAHUITL/internal/mask"
+	"github.com/oom-netsec/MACUAHUITL/internal/sys"
 )
 
 // Códigos estables de archivo saltado.
@@ -153,11 +155,17 @@ func Run(ctx context.Context, p, platform string, emit func(File)) (Summary, err
 	return sum, err
 }
 
+// antesDeAbrir es un gancho de pruebas: corre justo antes de abrir un archivo.
+var antesDeAbrir func(fp string)
+
 func one(ctx context.Context, fp, name, platform string, out func(File)) error {
+	if antesDeAbrir != nil {
+		antesDeAbrir(fp)
+	}
 	if strings.EqualFold(filepath.Ext(fp), ".zip") {
 		return zipFile(ctx, fp, name, platform, out)
 	}
-	f, err := os.Open(fp)
+	f, err := sys.OpenRegularNoFollow(fp) // sin bloquearse en una tubería ni seguir un enlace cambiado tras el recorrido
 	if err != nil {
 		out(File{Name: display(name), SkippedCode: SkipUnreadable})
 		return nil
@@ -182,12 +190,31 @@ func one(ctx context.Context, fp, name, platform string, out func(File)) error {
 }
 
 func zipFile(ctx context.Context, fp, name, platform string, out func(File)) error {
-	zr, err := zip.OpenReader(fp)
+	f, err := sys.OpenRegularNoFollow(fp) // sin bloquearse en una tubería ni seguir un enlace cambiado tras el recorrido
 	if err != nil {
 		out(File{Name: display(name), SkippedCode: SkipUnreadable})
 		return nil
 	}
-	defer zr.Close()
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		out(File{Name: display(name), SkippedCode: SkipUnreadable})
+		return nil
+	}
+	// las entradas se cuentan antes de que zip.NewReader cargue el directorio entero en memoria (lee cabeceras hasta dar
+	// con una inválida, sin hacer caso de la cantidad declarada)
+	if zipCabeceras(ctx, f, st.Size(), MaxZipEntries) > MaxZipEntries {
+		out(File{Name: display(name), SkippedCode: SkipZipLimit})
+		return nil
+	}
+	if err := ctx.Err(); err != nil { // se canceló mientras contaba: no se carga el directorio
+		return err
+	}
+	zr, err := zip.NewReader(f, st.Size())
+	if err != nil {
+		out(File{Name: display(name), SkippedCode: SkipUnreadable})
+		return nil
+	}
 	if len(zr.File) > MaxZipEntries {
 		out(File{Name: display(name), SkippedCode: SkipZipLimit})
 		return nil
@@ -235,6 +262,28 @@ func zipFile(ctx context.Context, fp, name, platform string, out func(File)) err
 		}
 	}
 	return nil
+}
+
+// zipCabeceras cuenta las firmas de cabecera del directorio central («PK\x01\x02») en todo el archivo, hasta pasar de
+// max. Cada entrada que carga zip.NewReader empieza con una, así que es un tope que la cantidad declarada no engaña.
+// shortcut: lee el .zip entero (segundos por GiB en disco lento); sumar los largos de cada cabecera desde el directorio
+// lo acotaría a su tamaño si hace falta.
+func zipCabeceras(ctx context.Context, r io.ReaderAt, size int64, max int) int {
+	sig := []byte("PK\x01\x02")
+	buf := make([]byte, 64<<10)
+	n, off := 0, int64(0)
+	for off < size && n <= max && ctx.Err() == nil {
+		k, err := r.ReadAt(buf, off)
+		if k <= len(sig)-1 {
+			break
+		}
+		n += bytes.Count(buf[:k], sig)
+		if err != nil {
+			break
+		}
+		off += int64(k - (len(sig) - 1)) // solapa 3 bytes: una firma partida entre dos lecturas se cuenta en la siguiente
+	}
+	return n
 }
 
 func unsafeName(n string) bool {
@@ -323,7 +372,12 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 	// un byte más que el tope: así se distingue «justo el tope» de «más»
 	br := bufio.NewReaderSize(&capReader{r: r, n: limit + 1}, 64<<10)
 	head, _ := br.Peek(binarySniff)
-	if strings.IndexByte(string(head), 0) >= 0 {
+	if be, bom, ok := utf16De(head); ok { // lo que deja PowerShell con «>»: se revisa como texto
+		if bom {
+			br.Discard(2)
+		}
+		br = bufio.NewReaderSize(&u16{r: br, be: be}, 64<<10)
+	} else if strings.IndexByte(string(head), 0) >= 0 {
 		return File{SkippedCode: SkipBinary}, nil
 	}
 	f := File{Masked: map[string]int64{}}
@@ -360,6 +414,9 @@ func scan(ctx context.Context, r io.Reader, platform string, limit int64) (File,
 			}
 			if errors.Is(err, errLongLine) {
 				return File{SkippedCode: SkipLongLine}, nil
+			}
+			if errors.Is(err, errMixto) {
+				return File{SkippedCode: SkipBinary}, nil
 			}
 			if err != io.EOF {
 				return File{SkippedCode: SkipUnreadable}, err

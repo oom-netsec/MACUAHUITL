@@ -30,6 +30,19 @@ func OpenRegular(path string) (*os.File, error) {
 	return regularOnly(f)
 }
 
+// OpenRegularNoFollow es OpenRegular sin seguir un enlace simbólico en el último componente: un archivo cambiado por un
+// enlace entre el recorrido de una carpeta y el open no lee algo de afuera.
+func OpenRegularNoFollow(path string) (*os.File, error) {
+	if err := checkPath(path); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|nonBlock|ONoFollow, 0)
+	if err != nil {
+		return nil, err
+	}
+	return regularOnly(f)
+}
+
 // OpenRegularIn es OpenRegular dentro de una carpeta ya abierta (os.Root).
 func OpenRegularIn(root *os.Root, name string) (*os.File, error) {
 	f, err := root.OpenFile(name, os.O_RDONLY|nonBlock, 0)
