@@ -117,21 +117,11 @@ func liveStart(t *testing.T, c Config) (*liveRec, Ready) {
 	t.Helper()
 	rec := &liveRec{}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	ready := make(chan Ready, 1)
-	c.Addr = "127.0.0.1:0"
 	if c.Proto == "tftp" && c.Write && len(c.Allow) == 0 {
 		c.Allow = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
 	}
-	c.OnReady = func(r Ready) { ready <- r }
 	c.OnStart, c.OnTransfer = rec.onStart, rec.onTransfer
-	go func() { done <- Serve(ctx, c) }()
-	var r Ready
-	select {
-	case r = <-ready:
-	case err := <-done:
-		t.Fatal(err)
-	}
+	done, r := serveListo(t, ctx, c)
 	t.Cleanup(func() { cancel(); <-done })
 	return rec, r
 }

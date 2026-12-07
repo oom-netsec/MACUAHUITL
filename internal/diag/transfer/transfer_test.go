@@ -42,22 +42,28 @@ var rawNet = Net{
 func startSrv(t *testing.T, c fileserve.Config) fileserve.Ready {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	ready := make(chan fileserve.Ready, 1)
-	done := make(chan error, 1)
 	c.Addr = "127.0.0.1:0"
 	if c.Proto == "tftp" && c.Write && len(c.Allow) == 0 { // escribir por TFTP exige lista de IP
 		c.Allow = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
 	}
-	c.OnReady = func(r fileserve.Ready) { ready <- r }
-	go func() { done <- fileserve.Serve(ctx, c) }()
-	select {
-	case r := <-ready:
-		t.Cleanup(func() { cancel(); <-done })
-		return r
-	case err := <-done:
-		t.Fatal(err)
+	// FTP sin rango pasivo usa el puerto de control +1…+32; en Windows ese rango puede caer entero en los puertos que
+	// reservan Hyper-V/WinNAT y Serve falla antes de escuchar: se prueba con otro puerto de control.
+	for i := 0; ; i++ {
+		ready, done := make(chan fileserve.Ready, 1), make(chan error, 1)
+		c.OnReady = func(r fileserve.Ready) { ready <- r }
+		go func(c fileserve.Config) { done <- fileserve.Serve(ctx, c) }(c)
+		select {
+		case r := <-ready:
+			t.Cleanup(func() { cancel(); <-done })
+			return r
+		case err := <-done:
+			if i < 20 && reintentaPasivo(c, err) {
+				continue
+			}
+			cancel()
+			t.Fatal(err)
+		}
 	}
-	return fileserve.Ready{}
 }
 
 func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

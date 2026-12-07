@@ -182,21 +182,26 @@ func TestTransferenciasEnSinEspanol(t *testing.T) {
 // startServerIn es startServer con el idioma de base en el contexto del stream.
 func startServerIn(t *testing.T, s *svc, base context.Context, req *v1.StartServerRequest) *running {
 	t.Helper()
-	ctx, cancel := context.WithCancel(base)
-	st := &fakeStream{ctx: ctx, out: make(chan *v1.StartServerResponse, 64)}
-	r := &running{out: st.out, done: make(chan error, 1), stop: cancel}
-	go func() { r.done <- s.StartServer(req, st) }()
-	select {
-	case ev := <-st.out:
-		r.ready = ev.GetReady()
-	case err := <-r.done:
-		cancel()
-		t.Fatalf("StartServer: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("el servidor no abrió")
+	for i := 0; ; i++ {
+		ctx, cancel := context.WithCancel(base)
+		st := &fakeStream{ctx: ctx, out: make(chan *v1.StartServerResponse, 64)}
+		r := &running{out: st.out, done: make(chan error, 1), stop: cancel}
+		go func() { r.done <- s.StartServer(req, st) }()
+		select {
+		case ev := <-st.out:
+			r.ready = ev.GetReady()
+		case err := <-r.done:
+			cancel()
+			if i < 20 && reintentaPasivo(req, err) {
+				continue
+			}
+			t.Fatalf("StartServer: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("el servidor no abrió")
+		}
+		t.Cleanup(func() { cancel(); <-r.done })
+		return r
 	}
-	t.Cleanup(func() { cancel(); <-r.done })
-	return r
 }
 
 // Una URL inválida con contraseña no deja la contraseña ni en el texto ni en la metadata, con es y con en.
