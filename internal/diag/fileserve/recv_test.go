@@ -25,22 +25,13 @@ import (
 func startCfg(t *testing.T, c Config) (*server, Ready) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{done: make(chan error, 1), stop: cancel}
-	ready := make(chan Ready, 1)
-	c.Addr = "127.0.0.1:0"
+	s := &server{stop: cancel}
 	if c.Proto == "tftp" && c.Write && len(c.Allow) == 0 { // escribir por TFTP exige lista de IP
 		c.Allow = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
 	}
-	c.OnReady = func(r Ready) { ready <- r }
 	c.OnTransfer = func(x Transfer) { s.mu.Lock(); s.xfer = append(s.xfer, x); s.mu.Unlock() }
-	go func() { s.done <- Serve(ctx, c) }()
-	var r Ready
-	select {
-	case r = <-ready:
-		s.addr = r.Addr
-	case err := <-s.done:
-		t.Fatal(err)
-	}
+	done, r := serveListo(t, ctx, c)
+	s.done, s.addr = done, r.Addr
 	t.Cleanup(func() {
 		cancel()
 		if err := <-s.done; err != nil {

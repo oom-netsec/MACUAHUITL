@@ -68,21 +68,7 @@ func (r *running) transfers(t *testing.T, n int) []map[string]any {
 
 func startServer(t *testing.T, s *svc, req *v1.StartServerRequest) *running {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	st := &fakeStream{ctx: ctx, out: make(chan *v1.StartServerResponse, 64)}
-	r := &running{out: st.out, done: make(chan error, 1), stop: cancel}
-	go func() { r.done <- s.StartServer(req, st) }()
-	select {
-	case ev := <-st.out:
-		r.ready = ev.GetReady()
-	case err := <-r.done:
-		cancel()
-		t.Fatalf("StartServer: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("el servidor no abrió")
-	}
-	t.Cleanup(func() { cancel(); <-r.done })
-	return r
+	return startServerIn(t, s, context.Background(), req)
 }
 
 func newTest(t *testing.T) (*svc, *servicetest.Deps) {

@@ -46,18 +46,10 @@ func (s *server) waitTransfers(t *testing.T, n int) []Transfer {
 func start(t *testing.T, proto string, files ...string) *server {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &server{done: make(chan error, 1)}
-	ready := make(chan string, 1)
-	go func() {
-		s.done <- Serve(ctx, Config{Addr: "127.0.0.1:0", Proto: proto, Files: files,
-			OnListening: func(a string) { ready <- a },
-			OnTransfer:  func(x Transfer) { s.mu.Lock(); s.xfer = append(s.xfer, x); s.mu.Unlock() }})
-	}()
-	select {
-	case s.addr = <-ready:
-	case err := <-s.done:
-		t.Fatal(err)
-	}
+	s := &server{}
+	done, r := serveListo(t, ctx, Config{Proto: proto, Files: files,
+		OnTransfer: func(x Transfer) { s.mu.Lock(); s.xfer = append(s.xfer, x); s.mu.Unlock() }})
+	s.done, s.addr = done, r.Addr
 	t.Cleanup(func() {
 		cancel()
 		if err := <-s.done; err != nil {
