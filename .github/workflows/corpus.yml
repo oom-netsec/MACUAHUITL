@@ -37,6 +37,28 @@ jobs:
           Commit: $GITHUB_SHA
           Corpus completo (MACUAHUITL_CORPUS=full), sin semilla (no hay muestra)."
 
+  indice-completo:
+    # El filtro por regla de mask (#382) con y sin índice, sobre todas las entradas: con -race corre una muestra de 1/128.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: índice de mask igual que sin índice, entero y sin -race
+        run: MASK_INDICE_COMPLETO=1 go test -count=1 -timeout 45m -run '^TestIndiceIgualQueSinIndice$' ./internal/mask/
+      - name: abrir issue si falla
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "corpus: el índice de mask no dio lo mismo que sin índice ($(date -u +%F))" \
+            --body "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          Commit: $GITHUB_SHA
+          TestIndiceIgualQueSinIndice con MASK_INDICE_COMPLETO=1, sin -race."
+
   fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 120

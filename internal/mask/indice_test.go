@@ -54,10 +54,12 @@ func TestIndiceIgualQueSinIndice(t *testing.T) {
 			ins = append(ins, strings.ReplaceAll(strings.ReplaceAll(ins[i], "s", "\u017f"), "k", "\u212a"))
 		}
 	}
-	// Entero tarda unos 10 minutos: en la suite, una muestra fija de 1 de cada 32 (MASK_INDICE_COMPLETO=1 corre todo).
+	// Entero tarda unos 17 minutos: en la suite, una muestra fija de 1 de cada 32 (MASK_INDICE_COMPLETO=1 corre todo, sin
+	// -race en corpus.yml). Con -race, 1 de cada 128 también con MACUAHUITL_CORPUS=full: compara dos caminos sin
+	// concurrencia, y con 1 de 32 la corrida nocturna con -race pasaba de la hora.
 	if os.Getenv("MASK_INDICE_COMPLETO") == "" {
 		paso := 32
-		if testing.Short() || raceOn {
+		if testing.Short() || raceBuild {
 			paso = 128
 		}
 		var m []string
