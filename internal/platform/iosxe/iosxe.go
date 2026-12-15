@@ -401,13 +401,15 @@ func (d *driver) untilIdle(ctx context.Context, idle time.Duration, done func(st
 				return text, nil
 			}
 			if ftdPrompt.MatchString(clean(tail)) {
-				if !d.quiet(ctx, 3) { // llegaron datos (o venció el plazo): se revisa de nuevo
+				switch calm, got := d.quiet(ctx, 3); {
+				case got: // llegaron datos: se revisa de nuevo
 					continue
-				}
-				d.incomplete = true // un solo «> » y nada más en ~1,2 s: se acepta, pero incompleto
-				text := cleanBuf(d.buf)
-				d.clearBuf()
-				return text, nil
+				case calm:
+					d.incomplete = true // un solo «> » y nada más en ~1,2 s: se acepta, pero incompleto
+					text := cleanBuf(d.buf)
+					d.clearBuf()
+					return text, nil
+				} // flujo cerrado o ctx vencido: lo reporta el select de abajo (volver arriba giraba sin fin, #390)
 			}
 		} else if ct := clean(tail); done(ct) {
 			if d.moreComing(ctx, ct) { // llegaron datos en la pausa: se revisa de nuevo
@@ -565,21 +567,22 @@ func (d *driver) dataWithin(ctx context.Context, dur time.Duration) bool {
 	return false
 }
 
-// quiet espera n pausas ftdSettle seguidas sin datos; true si pasaron todas. Si llegan datos, los agrega y devuelve false.
-func (d *driver) quiet(ctx context.Context, n int) bool {
+// quiet espera n pausas ftdSettle seguidas sin datos: calm si pasaron todas; got si llegaron datos (ya agregados). Con el
+// flujo cerrado o ctx vencido, los dos son false.
+func (d *driver) quiet(ctx context.Context, n int) (calm, got bool) {
 	for range n {
 		select {
 		case c, ok := <-d.chunks:
 			if ok {
 				d.add(c)
 			}
-			return false
+			return false, ok
 		case <-time.After(ftdSettle):
 		case <-ctx.Done():
-			return false
+			return false, false
 		}
 	}
-	return true
+	return true, false
 }
 
 // moreComing: si tail es el «> » de FTD, espera ftdSettle por más datos; si llegan, no era el prompt (era el inicio
